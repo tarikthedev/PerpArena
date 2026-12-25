@@ -322,7 +322,17 @@ export function LandingPage() {
           </div>
 
           <div className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-[#1a1f2e] pt-5 text-xs text-[#686d78] sm:flex-row">
-            <span>© 2026 PerpArena · Built by Tarık Kocaçiftçi</span>
+            <span>
+              © 2026 PerpArena · Built by{' '}
+              <a
+                href="https://github.com/tarikthedev"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-[#a5aab5] underline decoration-[#3d4354] underline-offset-2 transition hover:text-white hover:decoration-white"
+              >
+                Tarık Kocaçiftçi
+              </a>
+            </span>
             <span className="text-[#868993]">Your Market. Your Competition.</span>
           </div>
         </div>
