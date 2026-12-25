@@ -10,8 +10,9 @@ public sealed class PostgresHealthCheck : IHealthCheck
 
     public PostgresHealthCheck(IConfiguration configuration)
     {
-        _connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
+        _connectionString = ConnectionStringNormalizer.Normalize(
+            configuration.GetConnectionString("DefaultConnection"),
+            configuration["DATABASE_URL"]);
     }
 
     public async Task<HealthCheckResult> CheckHealthAsync(

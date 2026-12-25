@@ -22,8 +22,9 @@ public sealed class PostgresIdempotencyStore : IIdempotencyStore
     {
         _dbContext = dbContext;
         _clock = clock;
-        _connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
+        _connectionString = ConnectionStringNormalizer.Normalize(
+            configuration.GetConnectionString("DefaultConnection"),
+            configuration["DATABASE_URL"]);
     }
 
     public string ComputeRequestHash(string canonicalPayload)
