@@ -9,6 +9,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       PORT: "8000"
       Database__AutoMigrateAndSeedOnStartup: "true"
+      Outbox__PollIntervalMs: "360000"
       DATABASE_URL: ${DATABASE_URL}
       Jwt__SigningKey: ${JWT_SIGNING_KEY}
     expose:

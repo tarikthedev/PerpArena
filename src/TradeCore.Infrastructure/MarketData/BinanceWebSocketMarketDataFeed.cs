@@ -95,12 +95,22 @@ public sealed class BinanceWebSocketMarketDataFeed : BackgroundService
     private async Task Refresh24hTickersLoopAsync(CancellationToken stoppingToken)
     {
         using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+        Dictionary<string, Instrument>? cachedSymbolMap = null;
+        var lastLoadedAt = DateTimeOffset.MinValue;
+        var reloadInterval = TimeSpan.FromMinutes(10);
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                var symbolMap = await LoadPerpetualInstrumentMapAsync(stoppingToken);
+                var now = _clock.UtcNow;
+                if (cachedSymbolMap is null || cachedSymbolMap.Count == 0 || now - lastLoadedAt >= reloadInterval)
+                {
+                    cachedSymbolMap = await LoadPerpetualInstrumentMapAsync(stoppingToken);
+                    lastLoadedAt = now;
+                }
+
+                var symbolMap = cachedSymbolMap;
                 if (symbolMap.Count > 0)
                 {
                     var baseUrl = _options.BinanceFuturesRestBaseUrl.TrimEnd('/');

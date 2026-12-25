@@ -63,7 +63,7 @@ public sealed class OrderMatchingEngine : IOrderMatchingEngine
         var instrument = await _instrumentRepository.GetByIdAsync(instrumentId, cancellationToken);
         if (instrument is null || !instrument.IsActive)
         {
-            return new MatchCycleResult(instrumentId, string.Empty, 0, 0, 0);
+            return new MatchCycleResult(instrumentId, string.Empty, 0, 0, 0, HasRemainingWork: false);
         }
 
         var now = _clock.UtcNow;
@@ -71,7 +71,7 @@ public sealed class OrderMatchingEngine : IOrderMatchingEngine
         var snapshot = _marketDataProvider.GetQuoteSnapshot(instrument.Symbol);
         if (snapshot is null || snapshot.Quote.IsStale(now, maxAge))
         {
-            return new MatchCycleResult(instrument.Id, instrument.Symbol, 0, 0, 0);
+            return new MatchCycleResult(instrument.Id, instrument.Symbol, 0, 0, 0, HasRemainingWork: true);
         }
 
         // Phase A: Stop-Loss Triggers
@@ -82,6 +82,8 @@ public sealed class OrderMatchingEngine : IOrderMatchingEngine
 
         // Phase C: Cross-Margin Automatic Liquidation check on accounts holding this symbol
         var liquidatedCount = await ProcessLiquidationsForInstrumentAsync(instrument, cancellationToken);
+
+        var hasRemainingWork = await _matchingRepository.HasActiveWorkForInstrumentAsync(instrument.Id, cancellationToken);
 
         if (triggeredCount > 0 || tradesExecuted > 0 || rejectedCount > 0 || liquidatedCount > 0)
         {
@@ -97,7 +99,7 @@ public sealed class OrderMatchingEngine : IOrderMatchingEngine
                 snapshot.Quote.EffectiveMarkPrice);
         }
 
-        return new MatchCycleResult(instrument.Id, instrument.Symbol, triggeredCount, tradesExecuted, rejectedCount);
+        return new MatchCycleResult(instrument.Id, instrument.Symbol, triggeredCount, tradesExecuted, rejectedCount, hasRemainingWork);
     }
 
     private async Task<int> ProcessStopLossTriggersAsync(

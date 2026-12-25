@@ -5,7 +5,8 @@ public sealed record MatchCycleResult(
     string Symbol,
     int TriggeredCount,
     int TradesExecuted,
-    int RejectedCount);
+    int RejectedCount,
+    bool HasRemainingWork = true);
 
 public interface IOrderMatchingEngine
 {

@@ -137,20 +137,20 @@ export function HeaderBar() {
 
         <Link
           to="/analytics"
-          className="hidden items-center gap-1 rounded-md border border-[#2e3446] bg-[#1e222d] px-2.5 py-1.5 text-xs font-medium text-sky-300 transition hover:border-sky-500/50 lg:inline-flex"
+          className="inline-flex items-center gap-1 rounded-md border border-[#2e3446] bg-[#1e222d] px-2.5 py-1.5 text-xs font-medium text-sky-300 transition hover:border-sky-500/50"
           title="Performance Analytics"
         >
           <BarChart3 className="h-3.5 w-3.5" />
-          <span>Analytics</span>
+          <span className="hidden md:inline">Analytics</span>
         </Link>
 
         <Link
           to="/compete"
-          className="hidden items-center gap-1 rounded-md border border-[#2e3446] bg-[#1e222d] px-2.5 py-1.5 text-xs font-medium text-amber-300 transition hover:border-amber-500/50 lg:inline-flex"
+          className="inline-flex items-center gap-1 rounded-md border border-[#2e3446] bg-[#1e222d] px-2.5 py-1.5 text-xs font-medium text-amber-300 transition hover:border-amber-500/50"
           title="Open Friends Arena"
         >
           <Trophy className="h-3.5 w-3.5" />
-          <span>Arena</span>
+          <span className="hidden md:inline">Arena</span>
         </Link>
 
         {isAuthenticated && user ? (

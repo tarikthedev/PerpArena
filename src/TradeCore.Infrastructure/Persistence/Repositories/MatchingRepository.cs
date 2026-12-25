@@ -36,6 +36,44 @@ public sealed class MatchingRepository : IMatchingRepository
             .Distinct()
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Guid>> GetActiveInstrumentIdsWithOrdersOrPositionsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var orderInstruments = await _dbContext.Orders
+            .AsNoTracking()
+            .Where(o => ActiveStatuses.Contains(o.Status))
+            .Select(o => o.InstrumentId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        var positionInstruments = await _dbContext.Positions
+            .AsNoTracking()
+            .Where(p => p.NetQuantity != 0m)
+            .Select(p => p.InstrumentId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return orderInstruments.Union(positionInstruments).ToList();
+    }
+
+    public async Task<bool> HasActiveWorkForInstrumentAsync(
+        Guid instrumentId,
+        CancellationToken cancellationToken = default)
+    {
+        var hasActiveOrder = await _dbContext.Orders
+            .AsNoTracking()
+            .AnyAsync(o => o.InstrumentId == instrumentId && ActiveStatuses.Contains(o.Status), cancellationToken);
+
+        if (hasActiveOrder)
+        {
+            return true;
+        }
+
+        return await _dbContext.Positions
+            .AsNoTracking()
+            .AnyAsync(p => p.InstrumentId == instrumentId && p.NetQuantity != 0m, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Guid>> GetAccountIdsWithOpenPositionAsync(
         Guid instrumentId,
         CancellationToken cancellationToken = default) =>

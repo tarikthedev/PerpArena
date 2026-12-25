@@ -26,7 +26,8 @@ COPY --from=frontend /src/web/dist ./wwwroot
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     PORT=8000 \
-    Database__AutoMigrateAndSeedOnStartup=true
+    Database__AutoMigrateAndSeedOnStartup=true \
+    Outbox__PollIntervalMs=360000
 
 EXPOSE 8000
 ENTRYPOINT ["dotnet", "TradeCore.Api.dll"]

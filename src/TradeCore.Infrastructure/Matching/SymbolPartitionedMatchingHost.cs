@@ -18,6 +18,7 @@ public sealed class SymbolPartitionedMatchingHost : BackgroundService, IOrderMat
     private readonly ILogger<SymbolPartitionedMatchingHost> _logger;
     private readonly ConcurrentDictionary<Guid, Channel<byte>> _instrumentChannels = new();
     private readonly ConcurrentDictionary<Guid, Task> _workerTasks = new();
+    private readonly ConcurrentDictionary<Guid, long> _activeGeneration = new();
     private CancellationToken _shutdownToken = CancellationToken.None;
 
     public SymbolPartitionedMatchingHost(
@@ -32,12 +33,19 @@ public sealed class SymbolPartitionedMatchingHost : BackgroundService, IOrderMat
 
     public ValueTask NotifyOrderPlacedAsync(Guid instrumentId, CancellationToken cancellationToken = default)
     {
+        _activeGeneration.AddOrUpdate(instrumentId, 1, (_, g) => g + 1);
         EnqueueSignal(instrumentId);
         return ValueTask.CompletedTask;
     }
 
     public ValueTask NotifyTickReceivedAsync(Guid instrumentId, CancellationToken cancellationToken = default)
     {
+        // Zero-idle-query gate: skip DB round-trips for symbols with no active orders or open positions.
+        if (!_activeGeneration.ContainsKey(instrumentId))
+        {
+            return ValueTask.CompletedTask;
+        }
+
         EnqueueSignal(instrumentId);
         return ValueTask.CompletedTask;
     }
@@ -86,17 +94,18 @@ public sealed class SymbolPartitionedMatchingHost : BackgroundService, IOrderMat
         {
             await using var scope = _scopeFactory.CreateAsyncScope();
             var matchingRepository = scope.ServiceProvider.GetRequiredService<IMatchingRepository>();
-            var activeInstrumentIds = await matchingRepository.GetActiveInstrumentIdsWithOrdersAsync(stoppingToken);
+            var activeInstrumentIds = await matchingRepository.GetActiveInstrumentIdsWithOrdersOrPositionsAsync(stoppingToken);
 
             foreach (var instrumentId in activeInstrumentIds)
             {
+                _activeGeneration.AddOrUpdate(instrumentId, 1, (_, g) => g + 1);
                 EnqueueSignal(instrumentId);
             }
 
             if (activeInstrumentIds.Count > 0)
             {
                 _logger.LogInformation(
-                    "Matching host startup recovery enqueued {Count} instruments with active orders.",
+                    "Matching host startup recovery enqueued {Count} instruments with active orders or open positions.",
                     activeInstrumentIds.Count);
             }
         }
@@ -146,9 +155,16 @@ public sealed class SymbolPartitionedMatchingHost : BackgroundService, IOrderMat
 
                 try
                 {
+                    var hasGen = _activeGeneration.TryGetValue(instrumentId, out var genBefore);
                     await using var scope = _scopeFactory.CreateAsyncScope();
                     var engine = scope.ServiceProvider.GetRequiredService<IOrderMatchingEngine>();
-                    await engine.ProcessInstrumentAsync(instrumentId, stoppingToken);
+                    var result = await engine.ProcessInstrumentAsync(instrumentId, stoppingToken);
+
+                    // Deactivate only if generation didn't advance concurrently during processing.
+                    if (!result.HasRemainingWork && hasGen)
+                    {
+                        _activeGeneration.TryRemove(new KeyValuePair<Guid, long>(instrumentId, genBefore));
+                    }
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

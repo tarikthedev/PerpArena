@@ -47,7 +47,7 @@ public sealed class SystemAndHealthEndpointTests : IClassFixture<ApiWebApplicati
 
         var payload = await response.Content.ReadFromJsonAsync<SystemInfoResponse>();
         payload.ShouldNotBeNull();
-        payload.Service.ShouldBe("TradeCoreEngine");
+        payload.Service.ShouldBe("PerpArena");
         payload.Environment.ShouldBe("Development");
     }
 

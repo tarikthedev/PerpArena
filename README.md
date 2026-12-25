@@ -1,8 +1,25 @@
-# TradeCoreEngine
+# PerpArena
 
-A production-quality educational **USD-M Perpetual Futures Paper Trading & Order Matching Engine** built with **ASP.NET Core (.NET 10 LTS)**, **PostgreSQL 18**, **Entity Framework Core 10**, and **SignalR**, structured as a **Clean Architecture Modular Monolith**.
+**Your Market. Your Competition.**
 
-Users trade **20 live Binance USD-M Perpetual Futures contracts** (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `BNBUSDT`, `XRPUSDT`, etc.) with virtual funds (`100,000.00 USD` initial balance), **Long & Short positions**, **1x–20x leverage**, **Cross Margin**, **Reduce-Only**, **atomic Position Flips**, **Stop-Loss triggers**, and **automatic Cross-Margin Liquidation** powered by real-time Binance Futures WebSocket (`bookTicker` + `markPrice@1s`) and REST klines (`fapi.binance.com`). No simulated assets are used in live mode.
+An educational **USD-M Perpetual Futures Paper Trading & Order Matching Engine** built with **ASP.NET Core (.NET 10 LTS)**, **PostgreSQL 18**, **Entity Framework Core 10**, **SignalR**, and **React 19 + TypeScript**, architected as a **Clean Architecture Modular Monolith**.
+
+- **Live Demo:** [https://perparena.duckdns.org](https://perparena.duckdns.org) *(24/7 on Oracle Cloud Always Free `eu-frankfurt-1` + Neon Postgres `eu-central-1`)*
+- **Built by:** Tarık Kocaçiftçi
+
+> **Live Feeds vs. Execution:** Market prices, mark prices, index prices, funding rates, 24h volumes, and historical candles stream live from **Binance USD-M Futures** (`bookTicker`, `markPrice@1s`, REST klines, and 24h tickers). Order matching, slippage simulation, partial fills, **0.04% trading commission**, and cross-margin liquidations are executed by **PerpArena's own engine**.
+
+---
+
+## Key Features
+
+- **20 Live Perpetual Contracts** sorted by real-time 24h quote volume (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `BNBUSDT`, `XRPUSDT`, `DOGEUSDT`, and more).
+- **1x–20x Cross-Margin Futures:** Long & Short positions, Market / Limit / Stop-Loss orders, Reduce-Only protection, partial closes, atomic single-transaction position flips, **0.04% commission**, and automatic cross-margin liquidation with insurance fund deficit absorption.
+- **Professional Charting Terminal (`/terminal`):** TradingView `lightweight-charts` v5, New York (`America/New_York`) default timezone selector, configurable multi-instance indicators (`Volume`, `EMA`, `SMA`, `Bollinger Bands`, `VWAP`, `RSI`, `MACD`) with sane caps (`max 6`, `max 2` oscillator panes), persistent per-user/per-symbol drawing toolbar, sticky lot presets (`0.001 | 0.01 | 0.1 | 1`) + `−/+` steppers, and a real-time 5-invariant reconciliation audit modal.
+- **Privacy-Safe Friends Arena (`/compete`):** Add friends by email, manage requests, and track everyone's live mark-to-market equity, PnL, and ROI% over SignalR (`LeaderboardUpdated`). Friends **never** see your open positions, symbols, sizes, leverage, entry prices, orders, or trades.
+- **Performance Analytics (`/analytics`):**
+  - *My Performance:* Interactive Equity/`% ROI` curve with friend comparison overlay, win rate, profit factor, payoff ratio, expectancy, max drawdown, win/loss streaks, Long vs. Short cards, private symbol breakdown, and recent 50 executions.
+  - *Friends Analytics:* Sortable comparison table with inline sparklines, `Top Trade Reliance %`, `Consistency Score (0–100)`, and `TraderStyle` classification (`Consistent Trader`, `Disciplined Grinder`, `Single-Trade Spike`, `High-Risk Gambler`, `Liquidation-Prone`, `Early Sample`) to distinguish repeatable skill from one-trade luck — without leaking positions.
 
 ---
 
@@ -10,43 +27,50 @@ Users trade **20 live Binance USD-M Perpetual Futures contracts** (`BTCUSDT`, `E
 
 ```text
 src/
-├── TradeCore.Domain          # Zero external dependencies — entities, state machines, MoneyMath, ReservationCalculator, PnL/WAC
-├── TradeCore.Application     # Use cases, FluentValidation, DTOs, abstractions, OrderMatchingEngine
-├── TradeCore.Infrastructure  # EF Core 10, Npgsql, PostgresRowLocker, PostgresIdempotencyStore, OutboxDispatcherWorker, MarketData feeds, Argon2id, JWT
-└── TradeCore.Api             # Thin controllers, SignalR hubs, Rate Limiting, CORS, SecurityHeadersMiddleware, Swagger/OpenAPI
+├── TradeCore.Domain          # Zero external dependencies — entities, state machines, MoneyMath, FuturesMarginCalculator
+├── TradeCore.Application     # Use cases, FluentValidation, DTOs, OrderMatchingEngine, PerformanceAnalyticsCalculator
+├── TradeCore.Infrastructure  # EF Core 10, Npgsql, PostgresRowLocker, PostgresIdempotencyStore, OutboxDispatcherWorker, ConnectionStringNormalizer, Binance live feeds, Argon2id, JWT
+└── TradeCore.Api             # Thin controllers, SignalR hubs, Rate Limiting, CORS, ForwardedHeaders, SecurityHeadersMiddleware, Swagger/OpenAPI
 
 tests/
 ├── TradeCore.Domain.UnitTests
 ├── TradeCore.Application.UnitTests
-└── TradeCore.IntegrationTests # Real PostgreSQL 18 via Testcontainers + real SignalR HubConnection WebSockets
+└── TradeCore.IntegrationTests # Real PostgreSQL 18 via Testcontainers + SignalR HubConnection tests
 
-web/                          # TradingView-style React 19 + TypeScript + Vite terminal (lightweight-charts v5 + SignalR)
+web/                          # React 19 + TypeScript + Vite + Tailwind CSS v4 + lightweight-charts v5 + SignalR
 ```
 
+### Frontend Routes
+| Route | Description |
+| :--- | :--- |
+| `/` | Product landing page with live top-5 ticker strip, architecture overview, and CTAs |
+| `/terminal` | Full cross-margin trading terminal, charting workspace, blotter, and live Friends PnL drawer |
+| `/compete` | Friends Arena: friend requests and real-time privacy-safe SignalR leaderboard |
+| `/analytics` | Personal equity curve/stats and head-to-head privacy-safe friend performance comparison |
+
 ### Technology Stack
-- **.NET 10.0 LTS** (`net10.0`) with Central Package Management (`Directory.Packages.props`)
-- **PostgreSQL 18** (`postgres:18-alpine`) + **EF Core `10.0.16`** / **Npgsql `10.0.4`**
-- **ASP.NET Core SignalR** + **Transactional Outbox Pattern**
+- **.NET 10.0 LTS** (`net10.0`) with Central Package Management (`Directory.Packages.props`) and `TreatWarningsAsErrors=true`
+- **PostgreSQL 18** (`postgres:18-alpine` locally, **Neon Serverless Postgres** in production) + **EF Core 10** / **Npgsql 10**
+- **ASP.NET Core SignalR** + **Transactional Outbox Pattern** (`FOR UPDATE SKIP LOCKED`)
 - **JWT Bearer** (15m TTL) + **Rotating Refresh Tokens** (family revocation on reuse) + **Argon2id**
-- **FluentValidation `12.2.0`**, **Serilog**, **Swashbuckle/OpenAPI `10.3.1`**
-- **xUnit `2.9.3`**, **Shouldly `4.3.0`**, **Testcontainers.PostgreSql `4.17.0`**
+- **xUnit**, **Shouldly**, **Testcontainers.PostgreSql**, **FluentValidation**, **Serilog**, **Swashbuckle/OpenAPI**
+- **Caddy 2** reverse proxy for automatic Let's Encrypt HTTPS
 
 ---
 
 ## Financial Consistency & Concurrency Guarantees
 
-- **Zero Floating-Point Money:** Every monetary amount, price, and quantity uses `decimal` in C# and `numeric(20,8)` in PostgreSQL (`numeric(10,6)` for `fee_rate`).
-- **Database-Level Defense in Depth:** `CHECK` constraints enforce non-negative balances, `reserved_quantity <= quantity`, positive quantities/prices, and order-type price invariants.
-- **Pessimistic + Optimistic Concurrency:** Critical mutations use `READ COMMITTED`, `SET LOCAL lock_timeout = '5000ms'`, `SELECT *, xmin FROM ... FOR UPDATE`, and a strict global lock order (`TradingAccount -> Position -> Order ASC`) to eliminate double-spending, double-selling, and deadlocks.
-- **Immutable Financial Ledger:** Every balance mutation appends an immutable `ledger_entries` row inside the same ACID transaction.
-- **Rounding-Dust Prevention:** Partial-fill reserves recompute from the remaining unfilled quantity and force exact `0` on full fill.
-- **Atomic Tick Liquidity:** Monotonic quote sequences (`QuoteSnapshot` + `TryConsumeLiquidity`) prevent the same market tick from double-filling across concurrent matching cycles.
-- **Idempotency:** Mutating endpoints require `Idempotency-Key`, backed by `INSERT ... ON CONFLICT DO NOTHING`, SHA-256 payload hashing, replay caching (`Idempotency-Replayed: true`), and failed-claim recovery.
-- **Transactional Outbox:** Account/order/trade/position events are committed atomically with business writes and dispatched **only after commit** via `FOR UPDATE SKIP LOCKED` with a hybrid post-commit wake-up signal and bounded retries.
+- **Zero Floating-Point Money:** Every monetary value, price, and quantity uses `decimal` in C# and `numeric(20,8)` in PostgreSQL (`numeric(10,6)` for `fee_rate`).
+- **3-Bucket Double-Entry Accounting:** `AvailableBalance`, `ReservedBalance`, and `PositionMargin` are backed by immutable append-only `ledger_entries` and audited live via 5 reconciliation invariants.
+- **Database-Level Defense in Depth:** PostgreSQL `CHECK` constraints enforce non-negative balances, canonical friendship UUID ordering (`user_low_id < user_high_id`), positive quantities/prices, and order-type price invariants.
+- **Pessimistic + Optimistic Concurrency:** Critical mutations run inside `READ COMMITTED` transactions with `SET LOCAL lock_timeout = '5000ms'`, `SELECT *, xmin FROM ... FOR UPDATE`, and a strict global lock order (`TradingAccount -> Position -> Order ASC`) to eliminate double-spending, race conditions, and deadlocks.
+- **Idempotency:** Mutating endpoints require `Idempotency-Key` backed by `INSERT ... ON CONFLICT DO NOTHING`, SHA-256 payload hashing, replay caching (`Idempotency-Replayed: true`), and failed-claim recovery.
+- **Transactional Outbox:** Real-time trading events are committed atomically with database writes and dispatched **only after commit**.
+- **Zero-Idle-Query Matching:** `SymbolPartitionedMatchingHost` tracks instruments with active orders or open positions using generation counters so idle symbols generate **zero** database queries on live market ticks, allowing serverless Postgres databases like Neon to auto-suspend cleanly.
 
 ---
 
-## Getting Started
+## Local Development
 
 ### 1. Start PostgreSQL 18
 ```bash
@@ -57,17 +81,17 @@ docker compose up -d
 ```bash
 dotnet run --project src/TradeCore.Api
 ```
-In `Development`, the API automatically applies EF Core migrations, seeds 6 default instruments (`BTC-USD`, `ETH-USD`, `SOL-USD`, `AAPL`, `MSFT`, `NVDA`), and exposes Swagger UI at:
+In `Development`, the API automatically applies EF Core migrations, seeds all 20 perpetual contracts (`0.04%` commission), connects to Binance USD-M Futures streams, and serves Swagger UI at:
 - `http://localhost:5080/swagger`
 - `GET /health/live` & `GET /health/ready`
 
-### 3. Run the Web Frontend (`web/`)
+### 3. Run the Web Frontend
 ```bash
 cd web
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` in your browser (already whitelisted in `Cors:AllowedOrigins` for `Development`). To point at a different API URL, copy `web/.env.example` to `web/.env` and set `VITE_API_BASE_URL`.
+Open `http://localhost:5173`. (In development, API defaults to `http://localhost:5080`; in production, same-origin `''` is used automatically.)
 
 ### 4. Run All Unit & Integration Tests
 *(Requires Docker running for Testcontainers PostgreSQL 18)*
@@ -78,49 +102,64 @@ dotnet test TradeCoreEngine.sln --no-build -c Release
 
 ---
 
+## Production Deployment
+
+PerpArena ships as a single multi-stage Docker container (`node:22-alpine` → `dotnet/sdk:10.0` → `dotnet/aspnet:10.0`) behind Caddy for free automatic HTTPS. See **[DEPLOY.md](DEPLOY.md)** for full step-by-step instructions on **Oracle Cloud Always Free (`eu-frankfurt-1`) + Neon Postgres (`eu-central-1`)**.
+
+---
+
 ## API & SignalR Reference
 
 ### REST Endpoints
 | Area | Method & Route | Auth | Notes |
 | :--- | :--- | :--- | :--- |
-| **System** | `GET /api/v1/system/info` | Public | Service metadata & UTC clock |
-| **Auth** | `POST /api/v1/auth/register` | Public | Rate-limited; atomically provisions `User + Account (100k USD) + InitialDeposit LedgerEntry` |
-| **Auth** | `POST /api/v1/auth/login` | Public | Rate-limited; locks out after 5 failed attempts |
-| **Auth** | `POST /api/v1/auth/refresh` | Public | Rate-limited; rotates token & revokes family on reuse |
-| **Auth** | `POST /api/v1/auth/logout` | JWT | Revokes caller's token family (IDOR protected) |
+| **System** | `GET /api/v1/system/info` | Public | Service metadata (`PerpArena`) & UTC clock |
+| **Auth** | `POST /api/v1/auth/register` | Public | Rate-limited; provisions `User + Account ($100,000 USD) + InitialDeposit LedgerEntry` |
+| **Auth** | `POST /api/v1/auth/login` | Public | Rate-limited; lockout after 5 failed attempts |
+| **Auth** | `POST /api/v1/auth/refresh` | Public | Rotates refresh token & revokes family on reuse |
+| **Auth** | `POST /api/v1/auth/logout` | JWT | Revokes caller's token family |
 | **Auth** | `GET /api/v1/auth/me` | JWT | Current user & account summary |
-| **Accounts** | `GET /api/v1/accounts/me` | JWT | Available / Reserved / Total balance |
+| **Accounts** | `GET /api/v1/accounts/me` | JWT | Available / Order Reserve / Position Margin / Wallet balance |
 | **Accounts** | `GET /api/v1/accounts/me/ledger` | JWT | Keyset-paginated immutable ledger history |
-| **Instruments** | `GET /api/v1/instruments` | Public | Tradable symbols + latest quotes |
-| **Instruments** | `GET /api/v1/instruments/{symbol}` | Public | Instrument specs + latest quote |
-| **Instruments** | `GET /api/v1/instruments/{symbol}/candles` | Public | Historical OHLCV candles (`interval=1m|5m|15m|1h|4h|1d`, `limit=10..500`); live Binance klines for crypto with simulated fallback |
-| **Orders** | `POST /api/v1/orders` | JWT | `Idempotency-Key` required; rate-limited; Market / Limit / StopLoss |
-| **Orders** | `DELETE /api/v1/orders/{orderId}` | JWT | `Idempotency-Key` required; rate-limited; atomic reserve release |
-| **Orders** | `GET /api/v1/orders` | JWT | Keyset-paginated order history (`activeOnly`, `symbol`) |
+| **Instruments** | `GET /api/v1/instruments` | Public | 20 live-feed perpetual contracts + latest quotes |
+| **Instruments** | `GET /api/v1/instruments/{symbol}` | Public | Contract specs + latest quote/mark/funding |
+| **Instruments** | `GET /api/v1/instruments/{symbol}/candles` | Public | Historical OHLCV candles (`1m|5m|15m|1h|4h|1d`, `limit=10..500`) |
+| **Orders** | `POST /api/v1/orders` | JWT | `Idempotency-Key` required; Market / Limit / StopLoss, leverage `1..20`, `reduceOnly` |
+| **Orders** | `DELETE /api/v1/orders/{orderId}` | JWT | `Idempotency-Key` required; atomic margin release |
+| **Orders** | `GET /api/v1/orders` | JWT | Keyset-paginated orders (`activeOnly`, `symbol`) |
 | **Orders** | `GET /api/v1/orders/{orderId}` | JWT | Order detail (IDOR protected) |
-| **Portfolio** | `GET /api/v1/portfolio` | JWT | Live Unrealized/Realized PnL, Market Value, Total Equity |
-| **Portfolio** | `GET /api/v1/portfolio/positions` | JWT | Open positions (`includeClosed=true` for closed history) |
-| **Portfolio** | `POST /api/v1/portfolio/positions/{symbol}/close` | JWT | `Idempotency-Key` required; rate-limited; optional `cancelActiveSellOrders` |
-| **Portfolio** | `GET /api/v1/portfolio/trades` | JWT | Keyset-paginated trade executions (`symbol`, `orderId`) |
-| **Portfolio** | `GET /api/v1/portfolio/reconciliation` | JWT | Full 5-invariant reconciliation report |
+| **Portfolio** | `GET /api/v1/portfolio` | JWT | Live cross-margin equity, margin ratio, liquidation prices & uPnL |
+| **Portfolio** | `GET /api/v1/portfolio/positions` | JWT | Open positions (`includeClosed=true` for closed) |
+| **Portfolio** | `POST /api/v1/portfolio/positions/{symbol}/close` | JWT | `Idempotency-Key` required; optional `quantity` (partial close) & `cancelActiveOrders` |
+| **Portfolio** | `GET /api/v1/portfolio/trades` | JWT | Keyset-paginated trade executions |
+| **Portfolio** | `GET /api/v1/portfolio/reconciliation` | JWT | Full 5-invariant ledger & margin audit |
+| **Portfolio** | `GET /api/v1/portfolio/analytics` | JWT | Owner analytics: equity curve, Long/Short stats, symbol breakdown, last 50 trades |
+| **Social** | `POST /api/v1/social/friends/requests` | JWT | Send friend request by email |
+| **Social** | `GET /api/v1/social/friends/requests` | JWT | Incoming & outgoing pending requests |
+| **Social** | `POST /api/v1/social/friends/requests/{id}/accept` | JWT | Accept pending request |
+| **Social** | `POST /api/v1/social/friends/requests/{id}/decline` | JWT | Decline/cancel request |
+| **Social** | `DELETE /api/v1/social/friends/{id}` | JWT | Remove friend |
+| **Social** | `GET /api/v1/social/leaderboard` | JWT | Privacy-safe live ranked leaderboard |
+| **Social** | `GET /api/v1/social/analytics` | JWT | Privacy-safe analytics comparison for you + accepted friends |
+| **Social** | `GET /api/v1/social/analytics/{userId}` | JWT | Privacy-safe analytics for one accepted friend (`403` if not friends) |
 
 ### SignalR Hubs
-- **`/hubs/market`** (Public): Call `SubscribeSymbol("BTC-USD")` / `UnsubscribeSymbol("BTC-USD")` to receive `"MarketQuoteUpdated"` events (including an immediate snapshot on subscribe).
-- **`/hubs/trading`** (JWT via `access_token` query parameter): Automatically joins `account:{AccountId}` and delivers post-commit `"OrderUpdated"`, `"TradeExecuted"`, `"BalanceUpdated"`, and `"PositionUpdated"` envelopes with monotonic `SequenceNumber`. Call `GetPortfolioSnapshot()` on reconnect to resynchronize authoritative state.
+- **`/hubs/market`** (Public): Call `SubscribeSymbol("BTCUSDT")` / `UnsubscribeSymbol("BTCUSDT")` to receive `"MarketQuoteUpdated"` ticks.
+- **`/hubs/trading`** (JWT via `access_token` query parameter): Delivers post-commit `"OrderUpdated"`, `"TradeExecuted"`, `"BalanceUpdated"`, `"PositionUpdated"`, `"AccountLiquidated"`, and live `"LeaderboardUpdated"` pushes. Call `GetPortfolioSnapshot()` on reconnect to resync.
 
 ---
 
 ## Configuration
 
-| Section | Key | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `Jwt` | `SigningKey` | *(required, ≥32 bytes)* | Set via `dotnet user-secrets` or environment variable in production |
-| `Database` | `AutoMigrateAndSeedOnStartup` | `false` (`true` in Dev) | Automatically runs migrations & instrument seeding at boot |
-| `Trading` | `InitialVirtualBalance` | `100000` | Initial virtual funding on user registration |
-| `Trading` | `DefaultFeeRate` | `0` | Default commission rate `[0, 1)` |
-| `Trading` | `MarketBuySlippageBuffer` | `0.02` | Slippage reserve buffer for Market Buy orders (2%) |
-| `Trading` | `MarketDataMaxStalenessSeconds` | `5` | Max quote age before Market orders return `503` |
-| `MarketData` | `Mode` | `LiveHybrid` | `LiveHybrid`, `Simulated`, or `Manual` |
-| `Outbox` | `PollIntervalMs` / `BatchSize` / `MaxRetries` | `500` / `50` / `5` | Outbox dispatcher tuning |
-| `Cors` | `AllowedOrigins` | `[]` | Explicit origins whitelist (`AllowCredentials`-safe; never wildcard) |
-| `RateLimiting` | `AuthPermitLimit` / `TradingTokenLimit` | `30/60s` / `60 (+30/10s)` | Fixed-window (Auth IP) and token-bucket (per-account Trading) |
+| Variable / Key | Default | Description |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | *(optional)* | Managed Postgres URI (`postgres://` / `postgresql://`), automatically normalized via `ConnectionStringNormalizer` |
+| `Jwt__SigningKey` | *(required, ≥32 bytes)* | Strong random secret (set via environment variable or user-secrets in production) |
+| `Database__AutoMigrateAndSeedOnStartup` | `false` (`true` in Dev/Docker) | Applies migrations & seeds 20 contracts (`0.04%` fee) on boot |
+| `Trading__InitialVirtualBalance` | `100000` | Initial virtual USD balance on signup |
+| `Trading__DefaultFeeRate` | `0.0004` | Default flat trading commission (`0.04%`) |
+| `Trading__MarketBuySlippageBuffer` | `0.02` | Slippage reserve buffer for Market orders (`2%`) |
+| `Trading__MarketDataMaxStalenessSeconds` | `5` | Max quote age before Market orders return `503` |
+| `MarketData__Mode` | `LiveFutures` | `LiveFutures` (Binance USD-M) or `Manual` |
+| `Outbox__PollIntervalMs` | `500` (`360000` in Docker prod) | Idle fallback poll interval (post-commit wake signal still delivers immediately) |
+| `Cors__AllowedOrigins` | `[]` | Explicit origins whitelist (`AllowCredentials`-safe; unused for same-origin Docker SPA) |

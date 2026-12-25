@@ -202,7 +202,9 @@ export function TradingProvider({ children }: { children: ReactNode }) {
           setInstrumentsError(
             err instanceof ApiError
               ? err.message
-              : 'Unable to reach PerpArena API. Make sure the backend is running on localhost:5080.',
+              : import.meta.env.DEV
+                ? 'Unable to reach PerpArena API. Make sure the backend is running on localhost:5080.'
+                : 'Unable to reach PerpArena API. Please refresh or try again shortly.',
           );
         }
       } finally {

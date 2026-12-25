@@ -25,7 +25,7 @@ public sealed class SystemController : ControllerBase
     public ActionResult<SystemInfoResponse> GetInfo()
     {
         var response = new SystemInfoResponse(
-            Service: "TradeCoreEngine",
+            Service: "PerpArena",
             Environment: _environment.EnvironmentName,
             Version: Version,
             TimestampUtc: _clock.UtcNow);

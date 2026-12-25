@@ -15,6 +15,10 @@ public interface IMatchingRepository
 {
     Task<IReadOnlyList<Guid>> GetActiveInstrumentIdsWithOrdersAsync(CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Guid>> GetActiveInstrumentIdsWithOrdersOrPositionsAsync(CancellationToken cancellationToken = default);
+
+    Task<bool> HasActiveWorkForInstrumentAsync(Guid instrumentId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Guid>> GetAccountIdsWithOpenPositionAsync(
         Guid instrumentId,
         CancellationToken cancellationToken = default);
