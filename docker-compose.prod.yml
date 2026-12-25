@@ -1,0 +1,35 @@
+services:
+  perparena:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: perparena-app
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      PORT: "8000"
+      Database__AutoMigrateAndSeedOnStartup: "true"
+      DATABASE_URL: ${DATABASE_URL}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY}
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: perparena-caddy
+    restart: unless-stopped
+    depends_on:
+      - perparena
+    environment:
+      DOMAIN: ${DOMAIN:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,3 @@
+{$DOMAIN::80} {
+    reverse_proxy perparena:8000
+}
