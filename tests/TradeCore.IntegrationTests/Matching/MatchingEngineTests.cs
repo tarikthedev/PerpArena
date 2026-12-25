@@ -148,6 +148,220 @@ public sealed class MatchingEngineTests : IClassFixture<ApiWebApplicationFactory
         await VerifyFullReconciliationAsync(user.AccessToken, expectedAvailable: 0m, expectedReserved: 0m, expectedPosMargin: 0m);
     }
 
+    [Fact]
+    public async Task PartialFillAcrossTicks_ThenCancelRemainder_ShouldLeaveZeroReserveDustAndReconcileAll5Invariants()
+    {
+        var user = await RegisterUserAsync();
+        var instrumentId = await GetInstrumentIdAsync("SUIUSDT");
+        var marketData = _factory.Services.GetRequiredService<IMarketDataProvider>();
+
+        // Tick 1: Limit Buy 100 SUI @ 2.00 (5x => margin 40 + fee 0.08 = 40.08), Ask liquidity = 40
+        marketData.UpdateQuote(new MarketQuote("SUIUSDT", 1.99m, 2.00m, 100m, 40m, DateTimeOffset.UtcNow));
+        var order = await PlaceOrderAsync(
+            user.AccessToken,
+            new PlaceOrderRequest("SUIUSDT", OrderSide.Buy, OrderType.Limit, 100m, LimitPrice: 2.00m, Leverage: 5));
+        order.InitialReservedAmount.ShouldBe(40.08m);
+        await WaitForOrderStatusAsync(order.Id, OrderStatus.PartiallyFilled);
+
+        await using (var scope1 = _factory.CreateAsyncScope())
+        {
+            var db = scope1.ServiceProvider.GetRequiredService<TradeCoreDbContext>();
+            var mid = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == order.Id);
+            mid.FilledQuantity.ShouldBe(40m);
+            mid.RemainingQuantity.ShouldBe(60m);
+            mid.RemainingReservedAmount.ShouldBe(24.048m);
+        }
+
+        // Tick 2: Price improvement Ask = 1.90, liquidity = 25 => fills 25 more (total 65 filled, 35 remaining)
+        marketData.UpdateQuote(new MarketQuote("SUIUSDT", 1.89m, 1.90m, 100m, 25m, DateTimeOffset.UtcNow));
+        await RunMatchAsync(instrumentId);
+
+        await using (var scope2 = _factory.CreateAsyncScope())
+        {
+            var db = scope2.ServiceProvider.GetRequiredService<TradeCoreDbContext>();
+            var afterSecond = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == order.Id);
+            afterSecond.Status.ShouldBe(OrderStatus.PartiallyFilled);
+            afterSecond.FilledQuantity.ShouldBe(65m);
+            afterSecond.RemainingQuantity.ShouldBe(35m);
+            afterSecond.RemainingReservedAmount.ShouldBe(14.028m);
+        }
+
+        // Cancel remaining 35 SUI
+        var cancelRes = await CancelOrderAsync(user.AccessToken, order.Id);
+        cancelRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        await using (var scope3 = _factory.CreateAsyncScope())
+        {
+            var db = scope3.ServiceProvider.GetRequiredService<TradeCoreDbContext>();
+            var finalOrder = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == order.Id);
+            finalOrder.Status.ShouldBe(OrderStatus.Cancelled);
+            finalOrder.RemainingReservedAmount.ShouldBe(0m);
+
+            var pos = await db.Positions.AsNoTracking()
+                .SingleAsync(p => p.AccountId == user.User.AccountId && p.InstrumentId == instrumentId);
+            pos.NetQuantity.ShouldBe(65m);
+            pos.InitialMargin.ShouldBe(25.5m); // 16.0 (40*2/5) + 9.5 (25*1.9/5)
+        }
+
+        // Total fees: 0.032 (fill 1) + 0.019 (fill 2) = 0.051; Available = 100,000 - 25.5 - 0.051 = 99,974.449
+        await VerifyFullReconciliationAsync(user.AccessToken, expectedAvailable: 99_974.449m, expectedReserved: 0m, expectedPosMargin: 25.5m);
+    }
+
+    [Fact]
+    public async Task StopLossOrder_WhenPriceGapsPastStop_ShouldTriggerAndExecuteAtGapPrice()
+    {
+        var user = await RegisterUserAsync();
+        var instrumentId = await GetInstrumentIdAsync("TONUSDT");
+        var marketData = _factory.Services.GetRequiredService<IMarketDataProvider>();
+
+        // Open Long 100 TON @ 10.00 (5x => margin 200, fee 0.40)
+        marketData.UpdateQuote(new MarketQuote("TONUSDT", 9.99m, 10.00m, 500m, 500m, DateTimeOffset.UtcNow));
+        var openLong = await PlaceOrderAsync(
+            user.AccessToken,
+            new PlaceOrderRequest("TONUSDT", OrderSide.Buy, OrderType.Limit, 100m, LimitPrice: 10.00m, Leverage: 5));
+        await WaitForOrderStatusAsync(openLong.Id, OrderStatus.Filled);
+
+        // Place Reduce-Only Stop-Loss Sell @ 9.00
+        var stopLoss = await PlaceOrderAsync(
+            user.AccessToken,
+            new PlaceOrderRequest("TONUSDT", OrderSide.Sell, OrderType.StopLoss, 100m, StopPrice: 9.00m, ReduceOnly: true));
+        stopLoss.Status.ShouldBe("PendingTrigger");
+        stopLoss.InitialReservedAmount.ShouldBe(0m);
+
+        // Price gaps straight past 9.00 down to Bid = 7.50
+        marketData.UpdateQuote(new MarketQuote("TONUSDT", 7.50m, 7.55m, 500m, 500m, DateTimeOffset.UtcNow, MarkPrice: 7.52m));
+        await RunMatchAsync(instrumentId);
+        await WaitForOrderStatusAsync(stopLoss.Id, OrderStatus.Filled);
+
+        await using var scope = _factory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<TradeCoreDbContext>();
+        var filledStop = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == stopLoss.Id);
+        filledStop.TriggeredAt.ShouldNotBeNull();
+        filledStop.AverageFillPrice.ShouldBe(7.50m);
+
+        var pos = await db.Positions.AsNoTracking()
+            .SingleAsync(p => p.AccountId == user.User.AccountId && p.InstrumentId == instrumentId);
+        pos.NetQuantity.ShouldBe(0m);
+        pos.InitialMargin.ShouldBe(0m);
+        // -0.40 open fee + (7.50 - 10.00)*100 raw loss - 0.30 close fee = -250.70
+        pos.CumulativeRealizedPnl.ShouldBe(-250.70m);
+
+        await VerifyFullReconciliationAsync(user.AccessToken, expectedAvailable: 99_749.30m, expectedReserved: 0m, expectedPosMargin: 0m);
+    }
+
+    [Fact]
+    public async Task MarketOrder_SlippageCapExceededShouldRejectAndReleaseReserve_AndStaleQuoteShouldReturn503()
+    {
+        var user = await RegisterUserAsync();
+        var uniId = await GetInstrumentIdAsync("UNIUSDT");
+        var marketData = _factory.Services.GetRequiredService<IMarketDataProvider>();
+
+        // Part 1: Stale quote guard (30s old quote > 5s max staleness) => 503 Service Unavailable
+        marketData.UpdateQuote(new MarketQuote("APTUSDT", 9.99m, 10.00m, 100m, 100m, DateTimeOffset.UtcNow.AddSeconds(-30)));
+        using (var staleReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/orders")
+        {
+            Content = JsonContent.Create(new PlaceOrderRequest("APTUSDT", OrderSide.Buy, OrderType.Market, 10m, Leverage: 5))
+        })
+        {
+            staleReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", user.AccessToken);
+            staleReq.Headers.Add(TradeCore.Api.Controllers.OrdersController.IdempotencyKeyHeader, $"stale-{Guid.NewGuid():N}");
+            var staleRes = await _client.SendAsync(staleReq);
+            staleRes.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        }
+
+        // Part 2: Market slippage cap breach => Rejected + full reserve release
+        // Ask liquidity (0.05) < lotSize (0.1), so order rests Open until price jumps past +2% slippage cap (10.20)
+        marketData.UpdateQuote(new MarketQuote("UNIUSDT", 9.99m, 10.00m, 100m, 0.05m, DateTimeOffset.UtcNow));
+        var marketOrder = await PlaceOrderAsync(
+            user.AccessToken,
+            new PlaceOrderRequest("UNIUSDT", OrderSide.Buy, OrderType.Market, 100m, Leverage: 5));
+        marketOrder.Status.ShouldBe("Open");
+        marketOrder.EffectiveCapPrice.ShouldBe(10.20m);
+
+        // Spike Ask to 11.00 (> 10.20 cap) with full liquidity => must reject cleanly
+        marketData.UpdateQuote(new MarketQuote("UNIUSDT", 10.95m, 11.00m, 500m, 500m, DateTimeOffset.UtcNow));
+        await RunMatchAsync(uniId);
+        await WaitForOrderStatusAsync(marketOrder.Id, OrderStatus.Rejected);
+
+        await using var scope = _factory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<TradeCoreDbContext>();
+        var rejected = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == marketOrder.Id);
+        rejected.RemainingReservedAmount.ShouldBe(0m);
+        rejected.RejectionReason.ShouldNotBeNullOrWhiteSpace();
+
+        await VerifyFullReconciliationAsync(user.AccessToken, expectedAvailable: 100_000m, expectedReserved: 0m, expectedPosMargin: 0m);
+    }
+
+    [Fact]
+    public async Task CancelVsFillRace_ConcurrentCancelAndMatching_ShouldEndCleanlyWithZeroReservedBalance()
+    {
+        var instrumentId = await GetInstrumentIdAsync("INJUSDT");
+        var marketData = _factory.Services.GetRequiredService<IMarketDataProvider>();
+
+        for (var i = 0; i < 5; i++)
+        {
+            var user = await RegisterUserAsync();
+
+            // Place resting Limit Buy 10 INJ @ 18.00 while market is non-marketable at 20.00
+            marketData.UpdateQuote(new MarketQuote("INJUSDT", 19.95m, 20.00m, 200m, 200m, DateTimeOffset.UtcNow));
+            var resting = await PlaceOrderAsync(
+                user.AccessToken,
+                new PlaceOrderRequest("INJUSDT", OrderSide.Buy, OrderType.Limit, 10m, LimitPrice: 18.00m, Leverage: 5));
+            resting.Status.ShouldBe("Open");
+
+            // Drop Ask to 18.00 and race Cancel vs Match simultaneously
+            marketData.UpdateQuote(new MarketQuote("INJUSDT", 17.95m, 18.00m, 200m, 200m, DateTimeOffset.UtcNow));
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var cancelTask = Task.Run(async () =>
+            {
+                await gate.Task;
+                return await CancelOrderAsync(user.AccessToken, resting.Id);
+            });
+
+            var matchTask = Task.Run(async () =>
+            {
+                await gate.Task;
+                return await RunMatchAsync(instrumentId);
+            });
+
+            gate.SetResult();
+            var cancelRes = await cancelTask;
+            await matchTask;
+
+            cancelRes.StatusCode.ShouldBeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
+
+            await using var scope = _factory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<TradeCoreDbContext>();
+            var finalOrder = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == resting.Id);
+            finalOrder.Status.ShouldBeOneOf(OrderStatus.Filled, OrderStatus.Cancelled);
+            finalOrder.RemainingReservedAmount.ShouldBe(0m);
+
+            var pos = await db.Positions.AsNoTracking()
+                .SingleOrDefaultAsync(p => p.AccountId == user.User.AccountId && p.InstrumentId == instrumentId);
+
+            if (finalOrder.Status == OrderStatus.Filled)
+            {
+                pos.ShouldNotBeNull();
+                pos.NetQuantity.ShouldBe(10m);
+                await VerifyFullReconciliationAsync(user.AccessToken, expectedAvailable: 99_963.928m, expectedReserved: 0m, expectedPosMargin: 36m);
+            }
+            else
+            {
+                (pos?.NetQuantity ?? 0m).ShouldBe(0m);
+                await VerifyFullReconciliationAsync(user.AccessToken, expectedAvailable: 100_000m, expectedReserved: 0m, expectedPosMargin: 0m);
+            }
+        }
+    }
+
+    private async Task<HttpResponseMessage> CancelOrderAsync(string accessToken, Guid orderId)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Delete, $"/api/v1/orders/{orderId}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        req.Headers.Add(TradeCore.Api.Controllers.OrdersController.IdempotencyKeyHeader, $"cancel-{Guid.NewGuid():N}");
+        return await _client.SendAsync(req);
+    }
+
     private async Task VerifyFullReconciliationAsync(string accessToken, decimal expectedAvailable, decimal expectedReserved, decimal expectedPosMargin)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/portfolio/reconciliation");
