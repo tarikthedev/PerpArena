@@ -1,0 +1,40 @@
+# Build outputs
+bin/
+obj/
+out/
+artifacts/
+
+# IDE & editor files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.swp
+*.swo
+
+# Test results & coverage
+TestResults/
+coverage/
+*.trx
+*.coverage
+
+# Secrets & local configuration
+.env
+appsettings.Local.json
+appsettings.*.Local.json
+*.pfx
+*.key
+
+# Frontend (Vite / Node)
+web/node_modules/
+web/dist/
+web/.env
+web/.env.local
+*.tsbuildinfo
+
+# OS files
+.DS_Store
+Thumbs.db

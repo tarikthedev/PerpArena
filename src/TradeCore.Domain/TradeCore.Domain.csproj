@@ -1,0 +1,3 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Domain layer MUST have zero external NuGet or project dependencies. -->
+</Project>

@@ -1,0 +1,8 @@
+namespace TradeCore.Domain.Orders;
+
+public enum OrderType : short
+{
+    Market = 1,
+    Limit = 2,
+    StopLoss = 3
+}
