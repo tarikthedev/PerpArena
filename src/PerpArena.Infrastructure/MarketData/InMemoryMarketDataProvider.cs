@@ -174,6 +174,13 @@ public sealed class InMemoryMarketDataProvider : IMarketDataProvider
 
         lock (state.Sync)
         {
+            // If a newer live market tick arrived while the ACID fill transaction was in flight,
+            // do not roll back an already-settled fill against the superseded snapshot.
+            if (state.Sequence > expectedSequence)
+            {
+                return true;
+            }
+
             if (state.Sequence != expectedSequence)
             {
                 return false;

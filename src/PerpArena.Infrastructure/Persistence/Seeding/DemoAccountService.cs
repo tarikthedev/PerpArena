@@ -19,6 +19,7 @@ namespace PerpArena.Infrastructure.Persistence.Seeding;
 
 public sealed class DemoAccountService : IDemoAccountService
 {
+    private const string DisabledDemoPasswordHash = "$disabled$demo-sandbox";
     private const int MaxActiveSandboxes = 40;
     private static readonly TimeSpan SandboxMaxAge = TimeSpan.FromHours(2);
     private static readonly TimeSpan PurgeInterval = TimeSpan.FromMinutes(10);
@@ -27,12 +28,10 @@ public sealed class DemoAccountService : IDemoAccountService
     private static readonly SemaphoreSlim CleanupLock = new(1, 1);
     private static volatile bool _npcsVerified;
     private static DateTimeOffset _lastPurgeUtc = DateTimeOffset.MinValue;
-    private static string? _cachedLockedPasswordHash;
 
     private readonly PerpArenaDbContext _dbContext;
     private readonly IAuthRepository _authRepository;
     private readonly ITokenService _tokenService;
-    private readonly IPasswordHasher _passwordHasher;
     private readonly IMarketDataProvider _marketDataProvider;
     private readonly IFeeCalculator _feeCalculator;
     private readonly IOrderMatchingNotifier _matchingNotifier;
@@ -45,7 +44,6 @@ public sealed class DemoAccountService : IDemoAccountService
         PerpArenaDbContext dbContext,
         IAuthRepository authRepository,
         ITokenService tokenService,
-        IPasswordHasher passwordHasher,
         IMarketDataProvider marketDataProvider,
         IFeeCalculator feeCalculator,
         IOrderMatchingNotifier matchingNotifier,
@@ -57,7 +55,6 @@ public sealed class DemoAccountService : IDemoAccountService
         _dbContext = dbContext;
         _authRepository = authRepository;
         _tokenService = tokenService;
-        _passwordHasher = passwordHasher;
         _marketDataProvider = marketDataProvider;
         _feeCalculator = feeCalculator;
         _matchingNotifier = matchingNotifier;
@@ -510,18 +507,7 @@ public sealed class DemoAccountService : IDemoAccountService
         await tx.CommitAsync(ct);
     }
 
-    private string GetOrCreateLockedPasswordHash()
-    {
-        var existing = Volatile.Read(ref _cachedLockedPasswordHash);
-        if (existing is not null)
-        {
-            return existing;
-        }
-
-        var computed = _passwordHasher.Hash($"Demo!{Guid.NewGuid():N}aA1");
-        Volatile.Write(ref _cachedLockedPasswordHash, computed);
-        return computed;
-    }
+    private static string GetOrCreateLockedPasswordHash() => DisabledDemoPasswordHash;
 
     private (User User, TradingAccount Account) CreateUserAccount(
         Guid userId,

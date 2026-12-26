@@ -428,4 +428,47 @@ public sealed class MatchingEngineTests : IClassFixture<ApiWebApplicationFactory
         res.StatusCode.ShouldBe(HttpStatusCode.Created);
         return (await res.Content.ReadFromJsonAsync<AuthResponse>())!;
     }
+
+    [Fact]
+    public void TryConsumeLiquidity_ShouldEnforceCapOnSameSequence_AndNotRollbackSupersededTick()
+    {
+        var provider = new PerpArena.Infrastructure.MarketData.InMemoryMarketDataProvider();
+        provider.UpdateQuote(new MarketQuote("BTCUSDT", 50_000m, 50_001m, 1.0m, 1.0m, DateTimeOffset.UtcNow));
+
+        var snap1 = provider.GetQuoteSnapshot("BTCUSDT")!;
+        provider.TryConsumeLiquidity("BTCUSDT", snap1.Sequence, OrderSide.Buy, 0.7m).ShouldBeTrue();
+        provider.TryConsumeLiquidity("BTCUSDT", snap1.Sequence, OrderSide.Buy, 0.5m).ShouldBeFalse();
+        provider.TryConsumeLiquidity("BTCUSDT", snap1.Sequence, OrderSide.Buy, 0.3m).ShouldBeTrue();
+
+        // Simulate a newer live Binance WebSocket tick arriving while a DB fill transaction was in flight.
+        provider.UpdateQuote(new MarketQuote("BTCUSDT", 50_002m, 50_003m, 2.0m, 2.0m, DateTimeOffset.UtcNow));
+        provider.TryConsumeLiquidity("BTCUSDT", snap1.Sequence, OrderSide.Buy, 0.5m).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Argon2PasswordHasher_ShouldRejectDemoSentinel_AndVerifyNewAndLegacyHashes()
+    {
+        var hasher = new PerpArena.Infrastructure.Security.Argon2PasswordHasher();
+
+        hasher.Verify("anything", "$disabled$demo-sandbox").ShouldBeFalse();
+
+        var newHash = hasher.Hash("StrongPass123!");
+        newHash.ShouldContain("m=19456,t=2,p=1");
+        hasher.Verify("StrongPass123!", newHash).ShouldBeTrue();
+        hasher.Verify("WrongPass!", newHash).ShouldBeFalse();
+
+        // Verify a legacy hash encoded with the previous 64 MiB / 3 / 2 parameters still authenticates.
+        using var legacyArgon = new Konscious.Security.Cryptography.Argon2id(System.Text.Encoding.UTF8.GetBytes("LegacyPass1!"))
+        {
+            Salt = new byte[16] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 },
+            MemorySize = 65536,
+            Iterations = 3,
+            DegreeOfParallelism = 2
+        };
+        var legacySaltB64 = Convert.ToBase64String(new byte[16] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 });
+        var legacyHashB64 = Convert.ToBase64String(legacyArgon.GetBytes(32));
+        var legacyEncoded = $"$argon2id$v=19$m=65536,t=3,p=2${legacySaltB64}${legacyHashB64}";
+
+        hasher.Verify("LegacyPass1!", legacyEncoded).ShouldBeTrue();
+    }
 }

@@ -7,9 +7,9 @@ namespace PerpArena.Infrastructure.Security;
 
 public sealed class Argon2PasswordHasher : IPasswordHasher
 {
-    private const int MemorySizeKb = 65536;
-    private const int Iterations = 3;
-    private const int DegreeOfParallelism = 2;
+    private const int MemorySizeKb = 19456; // 19 MiB (OWASP recommended baseline)
+    private const int Iterations = 2;
+    private const int DegreeOfParallelism = 1;
     private const int SaltSizeBytes = 16;
     private const int HashSizeBytes = 32;
     private const int Version = 19;

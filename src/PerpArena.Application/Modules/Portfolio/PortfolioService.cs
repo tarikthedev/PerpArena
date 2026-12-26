@@ -377,6 +377,11 @@ public sealed class PortfolioService : IPortfolioService
                 return outcome.Error;
             }
 
+            if (_demoActivityTracker.IsTrackedDemoAccount(_currentUser.AccountId))
+            {
+                _demoActivityTracker.MarkDemoAccountActive(_currentUser.AccountId);
+            }
+
             await _matchingNotifier.NotifyOrderPlacedAsync(outcome.Value.CloseOrder.InstrumentId, cancellationToken);
             return Result.Success(new IdempotentCommandResult<ClosePositionResponse>(
                 outcome.Value,
