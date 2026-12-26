@@ -10,7 +10,9 @@ public sealed record PlaceOrderRequest(
     decimal? LimitPrice = null,
     decimal? StopPrice = null,
     int? Leverage = null,
-    bool ReduceOnly = false);
+    bool ReduceOnly = false,
+    decimal? TakeProfitPrice = null,
+    decimal? StopLossPrice = null);
 
 public sealed record OrderResponse(
     Guid Id,
@@ -36,7 +38,11 @@ public sealed record OrderResponse(
     string? RejectionReason,
     DateTimeOffset? TriggeredAt,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    decimal? TakeProfitPrice = null,
+    decimal? StopLossPrice = null,
+    Guid? ParentOrderId = null,
+    Guid? OcoGroupId = null);
 
 public sealed record OrderPageResponse(
     IReadOnlyList<OrderResponse> Items,

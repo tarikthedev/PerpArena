@@ -1,16 +1,29 @@
-import { AlertCircle, CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Play, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/apiClient';
 import { BrandLogo } from './BrandLogo';
 
 export function AuthModal() {
-  const { authModalOpen, authModalMode, closeAuthModal, login, register } = useAuth();
+  const { authModalOpen, authModalMode, closeAuthModal, login, loginDemo, register } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>(authModalMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [demoSubmitting, setDemoSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleDemoLogin = async () => {
+    setError(null);
+    setDemoSubmitting(true);
+    try {
+      await loginDemo();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to start demo session.');
+    } finally {
+      setDemoSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     setMode(authModalMode);
@@ -144,7 +157,7 @@ export function AuthModal() {
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || demoSubmitting}
             className="w-full cursor-pointer rounded-md bg-[#2962ff] py-2.5 text-xs font-semibold text-white transition hover:bg-[#1e53e5] disabled:opacity-50"
           >
             {submitting
@@ -154,6 +167,25 @@ export function AuthModal() {
               : mode === 'login'
                 ? 'Sign In'
                 : 'Create Account & Fund $100,000'}
+          </button>
+
+          <div className="relative py-1">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-[#242936]" />
+            </div>
+            <div className="relative flex justify-center text-[10px] uppercase">
+              <span className="bg-[#131722] px-2 text-[#686d78]">or explore instantly</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={submitting || demoSubmitting}
+            onClick={() => void handleDemoLogin()}
+            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 py-2.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            {demoSubmitting ? 'Loading Demo Account…' : 'Try Demo Account (Pre-loaded Portfolio & Friends)'}
           </button>
         </form>
       </div>

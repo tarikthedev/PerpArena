@@ -20,6 +20,8 @@ import type {
   PortfolioSummaryResponse,
   PositionResponse,
   ProblemDetails,
+  SetPositionTpSlRequest,
+  SetPositionTpSlResponse,
   TradePageResponse,
 } from '../types/api';
 
@@ -196,6 +198,11 @@ export const api = {
         body: { email, password },
         auth: false,
       }),
+    demo: () =>
+      apiFetch<AuthResponse>('/api/v1/auth/demo', {
+        method: 'POST',
+        auth: false,
+      }),
     logout: (refreshToken: string) =>
       apiFetch<void>('/api/v1/auth/logout', {
         method: 'POST',
@@ -270,6 +277,14 @@ export const api = {
           method: 'POST',
           body: request,
           idempotent: true,
+        },
+      ),
+    setPositionTpSl: (symbol: string, request: SetPositionTpSlRequest) =>
+      apiFetch<SetPositionTpSlResponse>(
+        `/api/v1/portfolio/positions/${encodeURIComponent(symbol)}/tp-sl`,
+        {
+          method: 'POST',
+          body: request,
         },
       ),
     getTrades: (options?: {

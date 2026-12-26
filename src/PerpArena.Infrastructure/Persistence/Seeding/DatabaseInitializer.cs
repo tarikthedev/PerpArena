@@ -7,6 +7,11 @@ namespace PerpArena.Infrastructure.Persistence.Seeding;
 
 public sealed class DatabaseInitializer
 {
+    private static readonly HashSet<string> DeprecatedSymbols = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TONUSDT"
+    };
+
     private static readonly IReadOnlyList<SeedInstrumentDefinition> DefaultInstruments =
     [
         new(Guid.Parse("01940000-0000-7000-8000-000000000001"), "BTCUSDT",  "BTCUSDT",  "Bitcoin Perpetual",       0.10m,    0.001m, 0.001m, 1_000m,      0.0004m, 20, 0.005m),
@@ -19,7 +24,7 @@ public sealed class DatabaseInitializer
         new(Guid.Parse("01940000-0000-7000-8000-000000000008"), "AVAXUSDT", "AVAXUSDT", "Avalanche Perpetual",     0.001m,   0.1m,   0.1m,   500_000m,    0.0004m, 20, 0.005m),
         new(Guid.Parse("01940000-0000-7000-8000-000000000009"), "LINKUSDT", "LINKUSDT", "Chainlink Perpetual",     0.001m,   0.1m,   0.1m,   500_000m,    0.0004m, 20, 0.005m),
         new(Guid.Parse("01940000-0000-7000-8000-000000000010"), "SUIUSDT",  "SUIUSDT",  "Sui Perpetual",           0.0001m,  1m,     1m,     5_000_000m,  0.0004m, 20, 0.005m),
-        new(Guid.Parse("01940000-0000-7000-8000-000000000011"), "TONUSDT",  "TONUSDT",  "Toncoin Perpetual",       0.0001m,  0.1m,   0.1m,   1_000_000m,  0.0004m, 20, 0.005m),
+        new(Guid.Parse("01940000-0000-7000-8000-000000000021"), "HYPEUSDT", "HYPEUSDT", "Hyperliquid Perpetual",   0.001m,   0.01m,  0.01m,  200_000m,    0.0004m, 20, 0.005m),
         new(Guid.Parse("01940000-0000-7000-8000-000000000012"), "DOTUSDT",  "DOTUSDT",  "Polkadot Perpetual",      0.001m,   0.1m,   0.1m,   1_000_000m,  0.0004m, 20, 0.005m),
         new(Guid.Parse("01940000-0000-7000-8000-000000000013"), "LTCUSDT",  "LTCUSDT",  "Litecoin Perpetual",      0.01m,    0.01m,  0.01m,  100_000m,    0.0004m, 20, 0.005m),
         new(Guid.Parse("01940000-0000-7000-8000-000000000014"), "NEARUSDT", "NEARUSDT", "NEAR Protocol Perpetual", 0.001m,   1m,     1m,     2_000_000m,  0.0004m, 20, 0.005m),
@@ -62,6 +67,16 @@ public sealed class DatabaseInitializer
         var now = _clock.UtcNow;
         var added = 0;
         var updated = 0;
+        var deactivated = 0;
+
+        foreach (var existing in existingInstruments)
+        {
+            if (DeprecatedSymbols.Contains(existing.Symbol) && existing.IsActive)
+            {
+                existing.Deactivate();
+                deactivated++;
+            }
+        }
 
         foreach (var def in DefaultInstruments)
         {
@@ -108,7 +123,7 @@ public sealed class DatabaseInitializer
             added++;
         }
 
-        if (added > 0 || updated > 0)
+        if (added > 0 || updated > 0 || deactivated > 0)
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
             if (added > 0)
@@ -119,6 +134,11 @@ public sealed class DatabaseInitializer
             if (updated > 0)
             {
                 _logger.LogInformation("Updated commission fee rate to 0.04% on {Count} existing instruments.", updated);
+            }
+
+            if (deactivated > 0)
+            {
+                _logger.LogInformation("Deactivated {Count} deprecated/settling instruments.", deactivated);
             }
         }
     }

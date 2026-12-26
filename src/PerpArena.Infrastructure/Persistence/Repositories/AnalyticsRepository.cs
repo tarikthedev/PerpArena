@@ -36,7 +36,8 @@ public sealed class AnalyticsRepository : IAnalyticsRepository
         return await _dbContext.Trades
             .AsNoTracking()
             .Where(t => ids.Contains(t.AccountId))
-            .OrderBy(t => t.SequenceNumber)
+            .OrderBy(t => t.ExecutedAt)
+            .ThenBy(t => t.SequenceNumber)
             .ToListAsync(cancellationToken);
     }
 
@@ -53,7 +54,8 @@ public sealed class AnalyticsRepository : IAnalyticsRepository
         return await _dbContext.LedgerEntries
             .AsNoTracking()
             .Where(e => ids.Contains(e.AccountId) && WalletChangingEntryTypes.Contains(e.EntryType))
-            .OrderBy(e => e.SequenceNumber)
+            .OrderBy(e => e.CreatedAt)
+            .ThenBy(e => e.SequenceNumber)
             .ToListAsync(cancellationToken);
     }
 }

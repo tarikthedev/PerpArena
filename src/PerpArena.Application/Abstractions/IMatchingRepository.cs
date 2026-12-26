@@ -29,6 +29,11 @@ public interface IMatchingRepository
         decimal askPrice,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<Guid>> GetActiveOrderIdsForAccountInstrumentAsync(
+        Guid accountId,
+        Guid instrumentId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<OrderMatchCandidate>> GetEligibleOpenCandidatesAsync(
         Guid instrumentId,
         decimal bidPrice,

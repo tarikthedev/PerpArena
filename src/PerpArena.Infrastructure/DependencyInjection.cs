@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using PerpArena.Application.Abstractions;
+using PerpArena.Application.Modules.Auth;
 using PerpArena.Application.Options;
 using PerpArena.Infrastructure.MarketData;
 using PerpArena.Infrastructure.Matching;
@@ -41,6 +42,7 @@ public static class DependencyInjection
         services.AddSingleton<IMarketCandleProvider, HybridMarketCandleProvider>();
         services.AddSingleton<IOutboxWakeupSignal, InMemoryOutboxWakeupSignal>();
         services.AddSingleton<ISocialPresenceTracker, InMemorySocialPresenceTracker>();
+        services.AddSingleton<IDemoActivityTracker, InMemoryDemoActivityTracker>();
         services.TryAddSingleton<IRealtimeEventPublisher, NoOpRealtimeEventPublisher>();
 
         services.AddSingleton<SymbolPartitionedMatchingHost>();
@@ -76,6 +78,7 @@ public static class DependencyInjection
         services.AddScoped<IPortfolioRepository, PortfolioRepository>();
         services.AddScoped<ISocialRepository, SocialRepository>();
         services.AddScoped<IAnalyticsRepository, AnalyticsRepository>();
+        services.AddScoped<IDemoAccountService, DemoAccountService>();
         services.AddScoped<DatabaseInitializer>();
 
         services.AddHealthChecks()

@@ -127,14 +127,21 @@ public sealed class OrderMatchingEngine : IOrderMatchingEngine
                 }
 
                 var order = await _rowLocker.LockOrderAsync(candidate.OrderId, ct);
-                if (order is null || order.Status != OrderStatus.PendingTrigger || order.Type != OrderType.StopLoss || !order.StopPrice.HasValue)
+                if (order is null ||
+                    order.Status != OrderStatus.PendingTrigger ||
+                    order.Type is not (OrderType.StopLoss or OrderType.TakeProfit) ||
+                    !order.StopPrice.HasValue)
                 {
                     return Result.Success(false);
                 }
 
-                var shouldTrigger = order.Side == OrderSide.Sell
-                    ? quote.BidPrice <= order.StopPrice.Value
-                    : quote.AskPrice >= order.StopPrice.Value;
+                var shouldTrigger = order.Type == OrderType.StopLoss
+                    ? (order.Side == OrderSide.Sell
+                        ? quote.BidPrice <= order.StopPrice.Value
+                        : quote.AskPrice >= order.StopPrice.Value)
+                    : (order.Side == OrderSide.Sell
+                        ? quote.BidPrice >= order.StopPrice.Value
+                        : quote.AskPrice <= order.StopPrice.Value);
 
                 if (!shouldTrigger)
                 {
@@ -261,7 +268,10 @@ public sealed class OrderMatchingEngine : IOrderMatchingEngine
             }
 
             var position = await _rowLocker.LockPositionAsync(candidate.AccountId, instrument.Id, ct);
-            var order = await _rowLocker.LockOrderAsync(candidate.OrderId, ct);
+            var activeOrderIds = await _matchingRepository.GetActiveOrderIdsForAccountInstrumentAsync(candidate.AccountId, instrument.Id, ct);
+            var orderIdsToLock = activeOrderIds.Append(candidate.OrderId).Distinct().ToArray();
+            var lockedOrders = await _rowLocker.LockOrdersByIdsAsync(orderIdsToLock, ct);
+            var order = lockedOrders.FirstOrDefault(o => o.Id == candidate.OrderId);
 
             if (order is null || order.Status is not (OrderStatus.Open or OrderStatus.PartiallyFilled))
             {
@@ -510,6 +520,119 @@ public sealed class OrderMatchingEngine : IOrderMatchingEngine
 
             var trade = tradeResult.Value;
             _matchingRepository.AddTrade(trade);
+
+            // 1. OCO sibling cancellation: if this filled order belongs to an OCO group, cancel active siblings.
+            if (order.OcoGroupId.HasValue)
+            {
+                foreach (var sibling in lockedOrders.Where(o =>
+                             o.Id != order.Id &&
+                             o.OcoGroupId == order.OcoGroupId &&
+                             o.IsActive))
+                {
+                    var cancelRes = sibling.Cancel(now);
+                    if (cancelRes.IsFailure) return cancelRes.Error;
+                    if (cancelRes.Value > 0m)
+                    {
+                        var relSib = account.ReleaseFunds(cancelRes.Value, now);
+                        if (relSib.IsFailure) return relSib.Error;
+                        AddLedgerOrThrow(
+                            account,
+                            LedgerEntryType.OrderCancelRelease,
+                            availableDelta: cancelRes.Value,
+                            reservedDelta: -cancelRes.Value,
+                            positionMarginDelta: 0m,
+                            LedgerReferenceType.Order,
+                            sibling.Id,
+                            now,
+                            $"Released order margin after OCO cancellation on {instrument.Symbol}.");
+                    }
+
+                    EnqueueOrderUpdated(sibling, instrument.Symbol, now);
+                }
+            }
+
+            // 2. Flat-position cleanup: cancel orphaned reduce-only TP/SL orders when position reaches 0.
+            if (!position.IsOpen)
+            {
+                foreach (var orphan in lockedOrders.Where(o =>
+                             o.Id != order.Id &&
+                             o.IsActive &&
+                             o.ReduceOnly &&
+                             o.Type is OrderType.StopLoss or OrderType.TakeProfit))
+                {
+                    var cancelRes = orphan.Cancel(now);
+                    if (cancelRes.IsFailure) return cancelRes.Error;
+                    EnqueueOrderUpdated(orphan, instrument.Symbol, now);
+                }
+            }
+
+            // 3. Bracket child spawning: attach reduce-only TP and/or SL orders for entry fills.
+            if (!order.ReduceOnly && (order.TakeProfitPrice.HasValue || order.StopLossPrice.HasValue) && position.IsOpen)
+            {
+                var positionMatchesEntry =
+                    (order.Side == OrderSide.Buy && position.NetQuantity > 0m) ||
+                    (order.Side == OrderSide.Sell && position.NetQuantity < 0m);
+
+                if (positionMatchesEntry)
+                {
+                    var bracketQty = Math.Min(fillQty, position.AbsoluteQuantity);
+                    if (bracketQty > 0m)
+                    {
+                        var closeSide = order.Side == OrderSide.Buy ? OrderSide.Sell : OrderSide.Buy;
+                        Guid? ocoGroupId = order.TakeProfitPrice.HasValue && order.StopLossPrice.HasValue
+                            ? Guid.CreateVersion7()
+                            : null;
+
+                        if (order.TakeProfitPrice.HasValue)
+                        {
+                            var tpRes = Order.Create(
+                                account.Id,
+                                instrument.Id,
+                                closeSide,
+                                OrderType.TakeProfit,
+                                bracketQty,
+                                limitPrice: null,
+                                stopPrice: order.TakeProfitPrice.Value,
+                                effectiveCapPrice: null,
+                                initialReservedAmount: 0m,
+                                idempotencyKey: $"tp-{order.Id:N}-{trade.Id:N}",
+                                now,
+                                leverage: position.Leverage,
+                                reduceOnly: true,
+                                isLiquidation: false,
+                                parentOrderId: order.Id,
+                                ocoGroupId: ocoGroupId);
+                            if (tpRes.IsFailure) return tpRes.Error;
+                            _matchingRepository.AddOrder(tpRes.Value);
+                            EnqueueOrderUpdated(tpRes.Value, instrument.Symbol, now);
+                        }
+
+                        if (order.StopLossPrice.HasValue)
+                        {
+                            var slRes = Order.Create(
+                                account.Id,
+                                instrument.Id,
+                                closeSide,
+                                OrderType.StopLoss,
+                                bracketQty,
+                                limitPrice: null,
+                                stopPrice: order.StopLossPrice.Value,
+                                effectiveCapPrice: null,
+                                initialReservedAmount: 0m,
+                                idempotencyKey: $"sl-{order.Id:N}-{trade.Id:N}",
+                                now,
+                                leverage: position.Leverage,
+                                reduceOnly: true,
+                                isLiquidation: false,
+                                parentOrderId: order.Id,
+                                ocoGroupId: ocoGroupId);
+                            if (slRes.IsFailure) return slRes.Error;
+                            _matchingRepository.AddOrder(slRes.Value);
+                            EnqueueOrderUpdated(slRes.Value, instrument.Symbol, now);
+                        }
+                    }
+                }
+            }
 
             EnqueueOrderUpdated(order, instrument.Symbol, now);
             EnqueueTradeExecuted(trade, instrument.Symbol);

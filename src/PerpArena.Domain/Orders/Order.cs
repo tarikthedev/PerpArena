@@ -25,7 +25,11 @@ public sealed class Order : AggregateRoot
         bool reduceOnly,
         bool isLiquidation,
         string idempotencyKey,
-        DateTimeOffset utcNow)
+        DateTimeOffset utcNow,
+        decimal? takeProfitPrice = null,
+        decimal? stopLossPrice = null,
+        Guid? parentOrderId = null,
+        Guid? ocoGroupId = null)
         : base(id)
     {
         AccountId = accountId;
@@ -38,6 +42,10 @@ public sealed class Order : AggregateRoot
         LimitPrice = limitPrice;
         StopPrice = stopPrice;
         EffectiveCapPrice = effectiveCapPrice;
+        TakeProfitPrice = takeProfitPrice;
+        StopLossPrice = stopLossPrice;
+        ParentOrderId = parentOrderId;
+        OcoGroupId = ocoGroupId;
         InitialReservedAmount = initialReservedAmount;
         RemainingReservedAmount = initialReservedAmount;
         Leverage = leverage;
@@ -72,6 +80,14 @@ public sealed class Order : AggregateRoot
 
     public decimal? EffectiveCapPrice { get; private set; }
 
+    public decimal? TakeProfitPrice { get; private set; }
+
+    public decimal? StopLossPrice { get; private set; }
+
+    public Guid? ParentOrderId { get; private set; }
+
+    public Guid? OcoGroupId { get; private set; }
+
     public decimal InitialReservedAmount { get; private set; }
 
     public decimal RemainingReservedAmount { get; private set; }
@@ -100,7 +116,7 @@ public sealed class Order : AggregateRoot
 
     public Result Trigger(DateTimeOffset utcNow)
     {
-        if (Status != OrderStatus.PendingTrigger || Type != OrderType.StopLoss)
+        if (Status != OrderStatus.PendingTrigger || Type is not (OrderType.StopLoss or OrderType.TakeProfit))
         {
             return Result.Failure(Error.Conflict(
                 "order.invalid_state_transition",
@@ -239,7 +255,11 @@ public sealed class Order : AggregateRoot
         DateTimeOffset utcNow,
         int leverage = 5,
         bool reduceOnly = false,
-        bool isLiquidation = false)
+        bool isLiquidation = false,
+        decimal? takeProfitPrice = null,
+        decimal? stopLossPrice = null,
+        Guid? parentOrderId = null,
+        Guid? ocoGroupId = null)
     {
         if (accountId == Guid.Empty)
         {
@@ -266,9 +286,9 @@ public sealed class Order : AggregateRoot
             return Error.Validation("order.limit_price_required", "Limit orders require a positive limit price.");
         }
 
-        if (type == OrderType.StopLoss && (stopPrice is null || stopPrice <= 0m))
+        if (type is OrderType.StopLoss or OrderType.TakeProfit && (stopPrice is null || stopPrice <= 0m))
         {
-            return Error.Validation("order.stop_price_required", "Stop-loss orders require a positive stop price.");
+            return Error.Validation("order.stop_price_required", "Stop-loss and take-profit orders require a positive trigger price.");
         }
 
         if (limitPrice is <= 0m)
@@ -286,6 +306,37 @@ public sealed class Order : AggregateRoot
             return Error.Validation("order.invalid_cap_price", "Effective cap price must be greater than zero.");
         }
 
+        if (takeProfitPrice is <= 0m)
+        {
+            return Error.Validation("order.invalid_take_profit_price", "Take-profit price must be greater than zero.");
+        }
+
+        if (stopLossPrice is <= 0m)
+        {
+            return Error.Validation("order.invalid_stop_loss_price", "Stop-loss price must be greater than zero.");
+        }
+
+        if (takeProfitPrice.HasValue || stopLossPrice.HasValue)
+        {
+            if (type is not (OrderType.Market or OrderType.Limit) || reduceOnly || isLiquidation)
+            {
+                return Error.Validation("order.bracket_not_allowed", "Attached TP/SL levels are only allowed on non-reduce-only Market or Limit entry orders.");
+            }
+
+            if (takeProfitPrice.HasValue && stopLossPrice.HasValue)
+            {
+                if (side == OrderSide.Buy && stopLossPrice.Value >= takeProfitPrice.Value)
+                {
+                    return Error.Validation("order.invalid_tp_sl_bounds", "For a Long order, Stop-Loss price must be below Take-Profit price.");
+                }
+
+                if (side == OrderSide.Sell && takeProfitPrice.Value >= stopLossPrice.Value)
+                {
+                    return Error.Validation("order.invalid_tp_sl_bounds", "For a Short order, Take-Profit price must be below Stop-Loss price.");
+                }
+            }
+        }
+
         if (initialReservedAmount < 0m)
         {
             return Error.Validation("order.negative_reserved_amount", "Initial reserved amount cannot be negative.");
@@ -301,7 +352,7 @@ public sealed class Order : AggregateRoot
             return Error.Validation("order.invalid_idempotency_key", "Idempotency key must be between 1 and 128 characters.");
         }
 
-        var initialStatus = type == OrderType.StopLoss
+        var initialStatus = type is OrderType.StopLoss or OrderType.TakeProfit
             ? OrderStatus.PendingTrigger
             : OrderStatus.Open;
 
@@ -321,6 +372,10 @@ public sealed class Order : AggregateRoot
             reduceOnly,
             isLiquidation,
             idempotencyKey.Trim(),
-            utcNow));
+            utcNow,
+            takeProfitPrice,
+            stopLossPrice,
+            parentOrderId,
+            ocoGroupId));
     }
 }

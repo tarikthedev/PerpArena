@@ -6,6 +6,7 @@ import {
   BarChart3,
   Flame,
   Lock,
+  Play,
   RefreshCw,
   ShieldCheck,
   TrendingDown,
@@ -88,9 +89,21 @@ function ScoreBar({ score }: { score: number }) {
 }
 
 export function AnalyticsPage() {
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const { isAuthenticated, openAuthModal, loginDemo } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const compareParam = searchParams.get('compare');
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  const handleTryDemo = async () => {
+    setDemoLoading(true);
+    try {
+      await loginDemo();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Unable to start demo session.');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const [tab, setTab] = useState<AnalyticsTab>(compareParam ? 'friends' : 'me');
   const [myData, setMyData] = useState<MyAnalyticsResponse | null>(null);
@@ -245,21 +258,32 @@ export function AnalyticsPage() {
               execution history — and compare your consistency with accepted friends without
               exposing open positions.
             </p>
-            <div className="mt-6 flex justify-center gap-2.5">
+            <div className="mt-6 flex flex-col gap-2.5">
               <button
                 type="button"
-                onClick={() => openAuthModal('login')}
-                className="cursor-pointer rounded-md border border-[#2e3446] bg-[#1e222d] px-4 py-2 text-xs font-medium text-white"
+                disabled={demoLoading}
+                onClick={() => void handleTryDemo()}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-60"
               >
-                Sign In
+                <Play className="h-3.5 w-3.5 fill-current" />
+                {demoLoading ? 'Loading Demo Analytics…' : 'Try Demo Account'}
               </button>
-              <button
-                type="button"
-                onClick={() => openAuthModal('register')}
-                className="cursor-pointer rounded-md bg-[#2962ff] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1e53e5]"
-              >
-                Create Paper Account
-              </button>
+              <div className="flex justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  className="flex-1 cursor-pointer rounded-md border border-[#2e3446] bg-[#1e222d] px-4 py-2 text-xs font-medium text-white"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('register')}
+                  className="flex-1 cursor-pointer rounded-md bg-[#2962ff] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1e53e5]"
+                >
+                  Create Account
+                </button>
+              </div>
             </div>
           </div>
         ) : (

@@ -86,6 +86,19 @@ public sealed class PortfolioRepository : IPortfolioRepository
             .Select(o => o.Id)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Order>> GetActiveTpSlOrdersForAccountAsync(
+        Guid accountId,
+        CancellationToken cancellationToken = default) =>
+        await _dbContext.Orders
+            .AsNoTracking()
+            .Where(o =>
+                o.AccountId == accountId &&
+                o.ReduceOnly &&
+                (o.Type == OrderType.TakeProfit || o.Type == OrderType.StopLoss) &&
+                ActiveStatuses.Contains(o.Status))
+            .OrderByDescending(o => o.SequenceNumber)
+            .ToListAsync(cancellationToken);
+
     public async Task<PortfolioReconciliationReport?> GetFullReconciliationReportAsync(
         Guid accountId,
         CancellationToken cancellationToken = default)

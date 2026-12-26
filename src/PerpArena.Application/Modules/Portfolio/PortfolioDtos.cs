@@ -21,7 +21,9 @@ public sealed record PositionResponse(
     decimal? RoePercent,
     decimal CumulativeRealizedPnl,
     bool IsQuoteStaleOrMissing,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    decimal? TakeProfitPrice = null,
+    decimal? StopLossPrice = null);
 
 public sealed record PortfolioSummaryResponse(
     Guid AccountId,
@@ -68,6 +70,16 @@ public sealed record ClosePositionRequest(
 
 public sealed record ClosePositionResponse(
     OrderResponse CloseOrder,
+    int CancelledOrdersCount);
+
+public sealed record SetPositionTpSlRequest(
+    decimal? TakeProfitPrice = null,
+    decimal? StopLossPrice = null);
+
+public sealed record SetPositionTpSlResponse(
+    string Symbol,
+    OrderResponse? TakeProfitOrder,
+    OrderResponse? StopLossOrder,
     int CancelledOrdersCount);
 
 public sealed record PortfolioReconciliationReport(

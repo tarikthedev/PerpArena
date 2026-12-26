@@ -34,7 +34,7 @@ function StatusPill({ label, status }: { label: string; status: HubConnectionSta
 }
 
 export function HeaderBar() {
-  const { isAuthenticated, user, logout, openAuthModal } = useAuth();
+  const { isAuthenticated, isDemoUser, user, logout, openAuthModal } = useAuth();
   const {
     marketStatus,
     tradingStatus,
@@ -156,6 +156,11 @@ export function HeaderBar() {
         {isAuthenticated && user ? (
           <div className="flex items-center gap-2 border-l border-[#242936] pl-2.5">
             <div className="hidden items-center gap-1.5 rounded-md bg-[#1e222d] px-2.5 py-1.5 text-xs text-[#d1d4dc] md:flex">
+              {isDemoUser && (
+                <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.25 text-[9px] font-bold tracking-wider text-amber-300 uppercase">
+                  Demo
+                </span>
+              )}
               <User className="h-3.5 w-3.5 text-[#868993]" />
               <span className="max-w-[160px] truncate font-medium">{user.email}</span>
             </div>

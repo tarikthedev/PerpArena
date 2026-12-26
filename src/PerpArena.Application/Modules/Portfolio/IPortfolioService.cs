@@ -24,5 +24,10 @@ public interface IPortfolioService
         string? idempotencyKey,
         CancellationToken cancellationToken = default);
 
+    Task<Result<SetPositionTpSlResponse>> SetPositionTpSlAsync(
+        string symbol,
+        SetPositionTpSlRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<Result<PortfolioReconciliationReport>> GetMyReconciliationAsync(CancellationToken cancellationToken = default);
 }

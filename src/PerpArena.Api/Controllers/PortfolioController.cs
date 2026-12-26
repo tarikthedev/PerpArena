@@ -75,6 +75,20 @@ public sealed class PortfolioController : ControllerBase
         return StatusCode(result.Value.StatusCode, result.Value.Payload);
     }
 
+    [EnableRateLimiting(RateLimitPolicies.Trading)]
+    [HttpPost("positions/{symbol}/tp-sl")]
+    [ProducesResponseType(typeof(SetPositionTpSlResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> SetPositionTpSl(
+        string symbol,
+        [FromBody] SetPositionTpSlRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _portfolioService.SetPositionTpSlAsync(symbol, request, cancellationToken);
+        return result.ToActionResult(this);
+    }
+
     [HttpGet("trades")]
     [ProducesResponseType(typeof(TradePageResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

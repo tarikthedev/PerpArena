@@ -13,6 +13,7 @@ import { api, configureApiAuthBridge, refreshAccessTokenSingleFlight } from '../
 import type { AuthResponse, AuthUserDto } from '../types/api';
 
 const STORAGE_KEY = 'perparena.session.v1';
+const DEMO_EMAIL = 'demo@perparena.app';
 
 interface StoredSession {
   accessToken: string;
@@ -28,12 +29,14 @@ interface AuthContextValue {
   user: AuthUserDto | null;
   accessToken: string | null;
   isAuthenticated: boolean;
+  isDemoUser: boolean;
   isInitializing: boolean;
   authModalOpen: boolean;
   authModalMode: AuthModalMode;
   openAuthModal: (mode?: AuthModalMode) => void;
   closeAuthModal: () => void;
   login: (email: string, password: string) => Promise<void>;
+  loginDemo: () => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   getValidAccessToken: () => Promise<string>;
@@ -175,6 +178,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyAuthResponse],
   );
 
+  const loginDemo = useCallback(async () => {
+    const auth = await api.auth.demo();
+    applyAuthResponse(auth);
+    setAuthModalOpen(false);
+  }, [applyAuthResponse]);
+
   const register = useCallback(
     async (email: string, password: string) => {
       const auth = await api.auth.register(email.trim(), password);
@@ -228,12 +237,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       accessToken: session?.accessToken ?? null,
       isAuthenticated: Boolean(session?.accessToken && session?.user),
+      isDemoUser: session?.user?.email?.toLowerCase() === DEMO_EMAIL,
       isInitializing,
       authModalOpen,
       authModalMode,
       openAuthModal,
       closeAuthModal,
       login,
+      loginDemo,
       register,
       logout,
       getValidAccessToken,
@@ -246,6 +257,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       openAuthModal,
       closeAuthModal,
       login,
+      loginDemo,
       register,
       logout,
       getValidAccessToken,

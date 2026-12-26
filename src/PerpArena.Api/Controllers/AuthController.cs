@@ -12,10 +12,12 @@ namespace PerpArena.Api.Controllers;
 public sealed class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
+    private readonly IDemoAccountService _demoAccountService;
 
-    public AuthController(IAuthService authService)
+    public AuthController(IAuthService authService, IDemoAccountService demoAccountService)
     {
         _authService = authService;
+        _demoAccountService = demoAccountService;
     }
 
     [AllowAnonymous]
@@ -44,6 +46,17 @@ public sealed class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken)
     {
         var result = await _authService.LoginAsync(request, cancellationToken);
+        return result.ToActionResult(this);
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.Auth)]
+    [HttpPost("demo")]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+    public async Task<IActionResult> LoginDemo(CancellationToken cancellationToken)
+    {
+        var result = await _demoAccountService.LoginDemoAsync(cancellationToken);
         return result.ToActionResult(this);
     }
 

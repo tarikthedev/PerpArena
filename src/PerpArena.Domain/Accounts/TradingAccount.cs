@@ -56,8 +56,22 @@ public sealed class TradingAccount : AggregateRoot
         string currency,
         decimal initialBalance,
         DateTimeOffset utcNow,
+        int defaultLeverage = 5) =>
+        Create(Guid.CreateVersion7(), userId, currency, initialBalance, utcNow, defaultLeverage);
+
+    public static Result<TradingAccount> Create(
+        Guid id,
+        Guid userId,
+        string currency,
+        decimal initialBalance,
+        DateTimeOffset utcNow,
         int defaultLeverage = 5)
     {
+        if (id == Guid.Empty)
+        {
+            return Error.Validation("account.id_required", "Account ID cannot be empty.");
+        }
+
         if (userId == Guid.Empty)
         {
             return Error.Validation("account.user_id_required", "User ID is required.");
@@ -79,7 +93,7 @@ public sealed class TradingAccount : AggregateRoot
         }
 
         return Result.Success(new TradingAccount(
-            Guid.CreateVersion7(),
+            id,
             userId,
             currency.Trim().ToUpperInvariant(),
             initialBalance,

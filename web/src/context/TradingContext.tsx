@@ -82,6 +82,7 @@ interface TradingContextValue {
   placeOrder: (request: PlaceOrderRequest) => Promise<OrderResponse>;
   cancelOrder: (orderId: string) => Promise<OrderResponse>;
   closePosition: (symbol: string, cancelActiveOrders: boolean, quantity?: number | null) => Promise<void>;
+  setPositionTpSl: (symbol: string, takeProfitPrice: number | null, stopLossPrice: number | null) => Promise<void>;
   refreshBlotter: () => Promise<void>;
   loadMoreOrderHistory: () => Promise<void>;
   loadMoreTrades: () => Promise<void>;
@@ -649,8 +650,17 @@ export function TradingProvider({ children }: { children: ReactNode }) {
     );
 
     const livePositions: PositionResponse[] = intermediate.map((item) => {
+      const tpOrder = activeOrders.find(
+        (o) => o.symbol === item.pos.symbol && o.reduceOnly && o.type === 'TakeProfit' && o.stopPrice !== null,
+      );
+      const slOrder = activeOrders.find(
+        (o) => o.symbol === item.pos.symbol && o.reduceOnly && o.type === 'StopLoss' && o.stopPrice !== null,
+      );
+      const takeProfitPrice = tpOrder?.stopPrice ?? item.pos.takeProfitPrice ?? null;
+      const stopLossPrice = slOrder?.stopPrice ?? item.pos.stopLossPrice ?? null;
+
       if (item.stale || item.mark === null) {
-        return { ...item.pos, isQuoteStaleOrMissing: true };
+        return { ...item.pos, takeProfitPrice, stopLossPrice, isQuoteStaleOrMissing: true };
       }
       const otherCrossEquity =
         walletBalance + (totalUnrealizedPnl - item.uPnl) - (totalMaintenanceMargin - item.mm);
@@ -671,6 +681,8 @@ export function TradingProvider({ children }: { children: ReactNode }) {
         unrealizedPnl: item.uPnl,
         roePercent,
         liquidationPrice: liqPrice,
+        takeProfitPrice,
+        stopLossPrice,
         isQuoteStaleOrMissing: false,
       };
     });
@@ -687,7 +699,7 @@ export function TradingProvider({ children }: { children: ReactNode }) {
       totalEquity,
       hasCompleteMarketValuation: hasComplete,
     };
-  }, [rawPortfolio, quotesBySymbol, instruments]);
+  }, [rawPortfolio, quotesBySymbol, instruments, activeOrders]);
 
   const placeOrder = useCallback(
     async (request: PlaceOrderRequest): Promise<OrderResponse> => {
@@ -740,6 +752,28 @@ export function TradingProvider({ children }: { children: ReactNode }) {
         description: `Reduce-only market close submitted.${note}`,
       });
       void refreshBlotter();
+    },
+    [pushToast, refreshBlotter],
+  );
+
+  const setPositionTpSl = useCallback(
+    async (symbol: string, takeProfitPrice: number | null, stopLossPrice: number | null) => {
+      const res = await api.portfolio.setPositionTpSl(symbol, {
+        takeProfitPrice,
+        stopLossPrice,
+      });
+      const parts: string[] = [];
+      if (res.takeProfitOrder?.stopPrice) parts.push(`TP ${res.takeProfitOrder.stopPrice}`);
+      if (res.stopLossOrder?.stopPrice) parts.push(`SL ${res.stopLossOrder.stopPrice}`);
+      pushToast({
+        tone: 'success',
+        title: parts.length > 0 ? `TP/SL Updated · ${symbol}` : `TP/SL Cleared · ${symbol}`,
+        description:
+          parts.length > 0
+            ? `${parts.join(' · ')}${res.cancelledOrdersCount > 0 ? ` (replaced ${res.cancelledOrdersCount} order(s))` : ''}`
+            : `Cancelled ${res.cancelledOrdersCount} active trigger order(s).`,
+      });
+      await refreshBlotter();
     },
     [pushToast, refreshBlotter],
   );
@@ -814,6 +848,7 @@ export function TradingProvider({ children }: { children: ReactNode }) {
       placeOrder,
       cancelOrder,
       closePosition,
+      setPositionTpSl,
       refreshBlotter,
       loadMoreOrderHistory,
       loadMoreTrades,
@@ -850,6 +885,7 @@ export function TradingProvider({ children }: { children: ReactNode }) {
       placeOrder,
       cancelOrder,
       closePosition,
+      setPositionTpSl,
       refreshBlotter,
       loadMoreOrderHistory,
       loadMoreTrades,

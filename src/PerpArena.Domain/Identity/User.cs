@@ -40,8 +40,16 @@ public sealed class User : AggregateRoot
 
     public DateTimeOffset UpdatedAt { get; private set; }
 
-    public static Result<User> Create(string email, string passwordHash, DateTimeOffset utcNow)
+    public static Result<User> Create(string email, string passwordHash, DateTimeOffset utcNow) =>
+        Create(Guid.CreateVersion7(), email, passwordHash, utcNow);
+
+    public static Result<User> Create(Guid id, string email, string passwordHash, DateTimeOffset utcNow)
     {
+        if (id == Guid.Empty)
+        {
+            return Error.Validation("user.id_required", "User ID cannot be empty.");
+        }
+
         if (string.IsNullOrWhiteSpace(email))
         {
             return Error.Validation("user.email_required", "Email address is required.");
@@ -59,7 +67,7 @@ public sealed class User : AggregateRoot
         }
 
         return Result.Success(new User(
-            Guid.CreateVersion7(),
+            id,
             normalizedEmail,
             passwordHash,
             Guid.NewGuid().ToString("N"),

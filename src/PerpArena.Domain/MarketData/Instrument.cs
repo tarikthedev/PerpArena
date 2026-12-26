@@ -70,6 +70,8 @@ public sealed class Instrument : Entity
 
     public DateTimeOffset CreatedAt { get; private set; }
 
+    public void Deactivate() => IsActive = false;
+
     public Result UpdateFeeRate(decimal feeRate)
     {
         if (feeRate < 0m || feeRate >= 1m)

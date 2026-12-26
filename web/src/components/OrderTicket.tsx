@@ -61,6 +61,9 @@ export function OrderTicket() {
   const [activeStep, setActiveStep] = useState<number>(0.01);
   const [limitPrice, setLimitPrice] = useState('');
   const [stopPrice, setStopPrice] = useState('');
+  const [tpSlEnabled, setTpSlEnabled] = useState(false);
+  const [takeProfitPrice, setTakeProfitPrice] = useState('');
+  const [stopLossPrice, setStopLossPrice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -90,6 +93,9 @@ export function OrderTicket() {
     setActiveStep(defaultStep);
     setLimitPrice('');
     setStopPrice('');
+    setTpSlEnabled(false);
+    setTakeProfitPrice('');
+    setStopLossPrice('');
     setReduceOnly(false);
   }, [symbol, defaultStep]);
 
@@ -116,6 +122,9 @@ export function OrderTicket() {
   const parsedQty = Number(quantity);
   const parsedLimit = Number(limitPrice);
   const parsedStop = Number(stopPrice);
+  const parsedTp = Number(takeProfitPrice);
+  const parsedSl = Number(stopLossPrice);
+  const canAttachTpSl = (orderType === 'Market' || orderType === 'Limit') && !reduceOnly;
 
   const referencePrice = useMemo(() => {
     if (orderType === 'Limit' && Number.isFinite(parsedLimit) && parsedLimit > 0) return parsedLimit;
@@ -177,6 +186,18 @@ export function OrderTicket() {
     else if (orderType === 'StopLoss') setStopPrice(String(quantized));
   };
 
+  const estimatedTpPnl = useMemo(() => {
+    if (!canAttachTpSl || !tpSlEnabled || !takeProfitPrice || !Number.isFinite(parsedTp) || parsedTp <= 0) return null;
+    if (!Number.isFinite(parsedQty) || parsedQty <= 0 || referencePrice <= 0) return null;
+    return side === 'Buy' ? (parsedTp - referencePrice) * parsedQty : (referencePrice - parsedTp) * parsedQty;
+  }, [canAttachTpSl, tpSlEnabled, takeProfitPrice, parsedTp, parsedQty, referencePrice, side]);
+
+  const estimatedSlPnl = useMemo(() => {
+    if (!canAttachTpSl || !tpSlEnabled || !stopLossPrice || !Number.isFinite(parsedSl) || parsedSl <= 0) return null;
+    if (!Number.isFinite(parsedQty) || parsedQty <= 0 || referencePrice <= 0) return null;
+    return side === 'Buy' ? (parsedSl - referencePrice) * parsedQty : (referencePrice - parsedSl) * parsedQty;
+  }, [canAttachTpSl, tpSlEnabled, stopLossPrice, parsedSl, parsedQty, referencePrice, side]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -205,6 +226,42 @@ export function OrderTicket() {
       setFormError('Stop-loss orders require a valid positive stop price.');
       return;
     }
+
+    const tpValue =
+      canAttachTpSl && tpSlEnabled && takeProfitPrice.trim() !== '' ? parsedTp : null;
+    const slValue =
+      canAttachTpSl && tpSlEnabled && stopLossPrice.trim() !== '' ? parsedSl : null;
+
+    if (tpValue !== null && (!Number.isFinite(tpValue) || tpValue <= 0)) {
+      setFormError('Take-profit price must be greater than zero.');
+      return;
+    }
+    if (slValue !== null && (!Number.isFinite(slValue) || slValue <= 0)) {
+      setFormError('Stop-loss price must be greater than zero.');
+      return;
+    }
+    if (referencePrice > 0) {
+      if (side === 'Buy') {
+        if (tpValue !== null && tpValue <= referencePrice) {
+          setFormError(`For a Long order, Take-Profit must be above ${formatPrice(referencePrice, tickSize)}.`);
+          return;
+        }
+        if (slValue !== null && slValue >= referencePrice) {
+          setFormError(`For a Long order, Stop-Loss must be below ${formatPrice(referencePrice, tickSize)}.`);
+          return;
+        }
+      } else {
+        if (tpValue !== null && tpValue >= referencePrice) {
+          setFormError(`For a Short order, Take-Profit must be below ${formatPrice(referencePrice, tickSize)}.`);
+          return;
+        }
+        if (slValue !== null && slValue <= referencePrice) {
+          setFormError(`For a Short order, Stop-Loss must be above ${formatPrice(referencePrice, tickSize)}.`);
+          return;
+        }
+      }
+    }
+
     if (!reduceOnly && requiredOrderMargin > effectiveAvailable) {
       setFormError(
         `Insufficient cross margin. Required: ${formatCurrency(requiredOrderMargin)}, Effective Available: ${formatCurrency(effectiveAvailable)}.`,
@@ -223,6 +280,8 @@ export function OrderTicket() {
         stopPrice: orderType === 'StopLoss' ? parsedStop : null,
         leverage,
         reduceOnly,
+        takeProfitPrice: tpValue,
+        stopLossPrice: slValue,
       });
       // Keep last used quantity sticky for rapid consecutive entries
       saveLastQty(selectedInstrument.symbol, quantity);
@@ -494,10 +553,98 @@ export function OrderTicket() {
           <input
             type="checkbox"
             checked={reduceOnly}
-            onChange={(e) => setReduceOnly(e.target.checked)}
+            onChange={(e) => {
+              setReduceOnly(e.target.checked);
+              if (e.target.checked) setTpSlEnabled(false);
+            }}
             className="accent-[#2962ff]"
           />
         </label>
+
+        {/* Optional Bracket TP / SL */}
+        {canAttachTpSl && (
+          <div className="rounded-md border border-[#242936] bg-[#0b0e14] px-2.5 py-2">
+            <label className="flex cursor-pointer items-center justify-between text-[11px] text-[#d1d4dc]">
+              <span className="font-medium">TP / SL (Bracket OCO)</span>
+              <input
+                type="checkbox"
+                checked={tpSlEnabled}
+                onChange={(e) => setTpSlEnabled(e.target.checked)}
+                className="accent-[#089981]"
+              />
+            </label>
+            {tpSlEnabled && (
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[10px] font-medium text-[#089981]">
+                    Take Profit
+                  </label>
+                  <input
+                    type="number"
+                    step={tickSize}
+                    min="0"
+                    value={takeProfitPrice}
+                    onChange={(e) => setTakeProfitPrice(e.target.value)}
+                    placeholder={
+                      referencePrice > 0
+                        ? String(
+                            quantizeToStep(
+                              referencePrice * (side === 'Buy' ? 1.04 : 0.96),
+                              tickSize,
+                              'round',
+                            ),
+                          )
+                        : 'Optional'
+                    }
+                    className="w-full rounded border border-[#2e3446] bg-[#131722] px-2 py-1.5 font-mono text-xs text-white tabular-nums outline-none focus:border-[#089981]"
+                  />
+                  {estimatedTpPnl !== null && (
+                    <span
+                      className={`mt-0.5 block font-mono text-[10px] tabular-nums ${
+                        estimatedTpPnl >= 0 ? 'text-[#089981]' : 'text-[#f23645]'
+                      }`}
+                    >
+                      Est. {formatCurrency(estimatedTpPnl, { signed: true })}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-medium text-[#f23645]">
+                    Stop Loss
+                  </label>
+                  <input
+                    type="number"
+                    step={tickSize}
+                    min="0"
+                    value={stopLossPrice}
+                    onChange={(e) => setStopLossPrice(e.target.value)}
+                    placeholder={
+                      referencePrice > 0
+                        ? String(
+                            quantizeToStep(
+                              referencePrice * (side === 'Buy' ? 0.98 : 1.02),
+                              tickSize,
+                              'round',
+                            ),
+                          )
+                        : 'Optional'
+                    }
+                    className="w-full rounded border border-[#2e3446] bg-[#131722] px-2 py-1.5 font-mono text-xs text-white tabular-nums outline-none focus:border-[#f23645]"
+                  />
+                  {estimatedSlPnl !== null && (
+                    <span
+                      className={`mt-0.5 block font-mono text-[10px] tabular-nums ${
+                        estimatedSlPnl >= 0 ? 'text-[#089981]' : 'text-[#f23645]'
+                      }`}
+                    >
+                      Est. {formatCurrency(estimatedSlPnl, { signed: true })}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Margin Preview */}
         <div className="space-y-1.5 rounded-md border border-[#242936] bg-[#0b0e14] p-3 text-[11px]">

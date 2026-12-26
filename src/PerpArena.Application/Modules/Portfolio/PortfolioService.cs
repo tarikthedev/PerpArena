@@ -34,6 +34,7 @@ public sealed class PortfolioService : IPortfolioService
     private readonly IOrderMatchingNotifier _matchingNotifier;
     private readonly ICurrentUser _currentUser;
     private readonly IClock _clock;
+    private readonly IDemoActivityTracker _demoActivityTracker;
     private readonly TradingOptions _tradingOptions;
 
     public PortfolioService(
@@ -50,6 +51,7 @@ public sealed class PortfolioService : IPortfolioService
         IOrderMatchingNotifier matchingNotifier,
         ICurrentUser currentUser,
         IClock clock,
+        IDemoActivityTracker demoActivityTracker,
         IOptions<TradingOptions> tradingOptions)
     {
         _portfolioRepository = portfolioRepository;
@@ -65,6 +67,7 @@ public sealed class PortfolioService : IPortfolioService
         _matchingNotifier = matchingNotifier;
         _currentUser = currentUser;
         _clock = clock;
+        _demoActivityTracker = demoActivityTracker;
         _tradingOptions = tradingOptions.Value;
     }
 
@@ -93,6 +96,17 @@ public sealed class PortfolioService : IPortfolioService
 
         var totalRealizedPnl = allPositions.Sum(p => p.CumulativeRealizedPnl);
         var openPositions = allPositions.Where(p => p.IsOpen && instrumentMap.ContainsKey(p.InstrumentId)).ToList();
+        var activeTpSlOrders = openPositions.Count > 0
+            ? await _portfolioRepository.GetActiveTpSlOrdersForAccountAsync(accountId, cancellationToken)
+            : [];
+        var tpByInstrument = activeTpSlOrders
+            .Where(o => o.Type == OrderType.TakeProfit && o.StopPrice.HasValue)
+            .GroupBy(o => o.InstrumentId)
+            .ToDictionary(g => g.Key, g => g.First().StopPrice!.Value);
+        var slByInstrument = activeTpSlOrders
+            .Where(o => o.Type == OrderType.StopLoss && o.StopPrice.HasValue)
+            .GroupBy(o => o.InstrumentId)
+            .ToDictionary(g => g.Key, g => g.First().StopPrice!.Value);
 
         var walletBalance = account.TotalBalance;
         var totalUnrealizedPnl = 0m;
@@ -167,7 +181,9 @@ public sealed class PortfolioService : IPortfolioService
                 roePercent,
                 item.Position.CumulativeRealizedPnl,
                 item.IsStale,
-                item.Position.UpdatedAt));
+                item.Position.UpdatedAt,
+                tpByInstrument.TryGetValue(item.Position.InstrumentId, out var tpPrice) ? tpPrice : null,
+                slByInstrument.TryGetValue(item.Position.InstrumentId, out var slPrice) ? slPrice : null));
         }
 
         openPositionResponses.Sort((a, b) => string.CompareOrdinal(a.Symbol, b.Symbol));
@@ -372,6 +388,219 @@ public sealed class PortfolioService : IPortfolioService
             await _idempotencyStore.MarkFailedAsync(recordId, CancellationToken.None);
             throw;
         }
+    }
+
+    public async Task<Result<SetPositionTpSlResponse>> SetPositionTpSlAsync(
+        string symbol,
+        SetPositionTpSlRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_currentUser.IsAuthenticated)
+        {
+            return Error.Unauthorized("auth.unauthenticated", "Authentication is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(symbol))
+        {
+            return Error.Validation("instrument.symbol_required", "Symbol is required.");
+        }
+
+        var normalizedSymbol = symbol.Trim().ToUpperInvariant();
+        var instrument = await _instrumentRepository.GetBySymbolAsync(normalizedSymbol, cancellationToken);
+        if (instrument is null)
+        {
+            return Error.NotFound("instrument.not_found", $"Instrument '{normalizedSymbol}' was not found.");
+        }
+
+        if (!instrument.IsActive)
+        {
+            return Error.BusinessRule("instrument.inactive", $"Instrument '{normalizedSymbol}' is not currently tradable.");
+        }
+
+        if (request.TakeProfitPrice.HasValue)
+        {
+            if (request.TakeProfitPrice.Value <= 0m)
+            {
+                return Error.Validation("order.invalid_take_profit_price", "Take-profit price must be greater than zero.");
+            }
+
+            if (!MoneyMath.IsMultipleOfStep(request.TakeProfitPrice.Value, instrument.TickSize))
+            {
+                return Error.Validation(
+                    "order.invalid_tick_size",
+                    $"Take-profit price must be a multiple of tick size {instrument.TickSize} for '{instrument.Symbol}'.");
+            }
+        }
+
+        if (request.StopLossPrice.HasValue)
+        {
+            if (request.StopLossPrice.Value <= 0m)
+            {
+                return Error.Validation("order.invalid_stop_loss_price", "Stop-loss price must be greater than zero.");
+            }
+
+            if (!MoneyMath.IsMultipleOfStep(request.StopLossPrice.Value, instrument.TickSize))
+            {
+                return Error.Validation(
+                    "order.invalid_tick_size",
+                    $"Stop-loss price must be a multiple of tick size {instrument.TickSize} for '{instrument.Symbol}'.");
+            }
+        }
+
+        var accountId = _currentUser.AccountId;
+        var now = _clock.UtcNow;
+        var maxAge = TimeSpan.FromSeconds(_tradingOptions.MarketDataMaxStalenessSeconds);
+        var quote = _marketDataProvider.GetLatestQuote(instrument.Symbol);
+
+        var outcome = await _transactionRunner.ExecuteInTransactionAsync<Result<SetPositionTpSlResponse>>(async ct =>
+        {
+            // Strict global lock order: TradingAccount -> Position -> Active Orders (Id ASC)
+            var account = await _rowLocker.LockAccountAsync(accountId, ct);
+            if (account is null)
+            {
+                return Error.NotFound("account.not_found", "Trading account was not found.");
+            }
+
+            var position = await _rowLocker.LockPositionAsync(accountId, instrument.Id, ct);
+            if (position is null || !position.IsOpen)
+            {
+                return Error.NotFound("position.not_found", $"No open position exists for '{instrument.Symbol}'.");
+            }
+
+            var isLong = position.NetQuantity > 0m;
+            var hasFreshQuote = quote is not null && !quote.IsStale(now, maxAge);
+            var refPrice = hasFreshQuote
+                ? (isLong ? quote!.BidPrice : quote!.AskPrice)
+                : position.AverageEntryPrice;
+
+            if (isLong)
+            {
+                if (request.TakeProfitPrice.HasValue && request.TakeProfitPrice.Value <= refPrice)
+                {
+                    return Error.Validation(
+                        "order.invalid_tp_sl_price",
+                        $"For a Long position, Take-Profit price ({request.TakeProfitPrice.Value}) must be above current price ({refPrice}).");
+                }
+
+                if (request.StopLossPrice.HasValue && request.StopLossPrice.Value >= refPrice)
+                {
+                    return Error.Validation(
+                        "order.invalid_tp_sl_price",
+                        $"For a Long position, Stop-Loss price ({request.StopLossPrice.Value}) must be below current price ({refPrice}).");
+                }
+            }
+            else
+            {
+                if (request.TakeProfitPrice.HasValue && request.TakeProfitPrice.Value >= refPrice)
+                {
+                    return Error.Validation(
+                        "order.invalid_tp_sl_price",
+                        $"For a Short position, Take-Profit price ({request.TakeProfitPrice.Value}) must be below current price ({refPrice}).");
+                }
+
+                if (request.StopLossPrice.HasValue && request.StopLossPrice.Value <= refPrice)
+                {
+                    return Error.Validation(
+                        "order.invalid_tp_sl_price",
+                        $"For a Short position, Stop-Loss price ({request.StopLossPrice.Value}) must be above current price ({refPrice}).");
+                }
+            }
+
+            var activeOrderIds = await _portfolioRepository.GetActiveOrderIdsForInstrumentAsync(accountId, instrument.Id, ct);
+            var cancelledCount = 0;
+            if (activeOrderIds.Count > 0)
+            {
+                var lockedOrders = await _rowLocker.LockOrdersByIdsAsync(activeOrderIds, ct);
+                foreach (var existing in lockedOrders)
+                {
+                    if (!existing.IsActive || !existing.ReduceOnly || existing.Type is not (OrderType.TakeProfit or OrderType.StopLoss))
+                    {
+                        continue;
+                    }
+
+                    var cancelRes = existing.Cancel(now);
+                    if (cancelRes.IsFailure) return cancelRes.Error;
+                    EnqueueOrderUpdated(existing, instrument.Symbol, now);
+                    cancelledCount++;
+                }
+            }
+
+            var closeSide = isLong ? OrderSide.Sell : OrderSide.Buy;
+            Guid? ocoGroupId = request.TakeProfitPrice.HasValue && request.StopLossPrice.HasValue
+                ? Guid.CreateVersion7()
+                : null;
+            var ts = now.ToUnixTimeMilliseconds();
+
+            Order? tpOrder = null;
+            if (request.TakeProfitPrice.HasValue)
+            {
+                var tpRes = Order.Create(
+                    accountId,
+                    instrument.Id,
+                    closeSide,
+                    OrderType.TakeProfit,
+                    position.AbsoluteQuantity,
+                    limitPrice: null,
+                    stopPrice: request.TakeProfitPrice.Value,
+                    effectiveCapPrice: null,
+                    initialReservedAmount: 0m,
+                    idempotencyKey: $"pos-tp-{position.Id:N}-{ts}",
+                    now,
+                    leverage: position.Leverage,
+                    reduceOnly: true,
+                    isLiquidation: false,
+                    ocoGroupId: ocoGroupId);
+                if (tpRes.IsFailure) return tpRes.Error;
+                tpOrder = tpRes.Value;
+                _orderRepository.AddOrder(tpOrder);
+                EnqueueOrderUpdated(tpOrder, instrument.Symbol, now);
+            }
+
+            Order? slOrder = null;
+            if (request.StopLossPrice.HasValue)
+            {
+                var slRes = Order.Create(
+                    accountId,
+                    instrument.Id,
+                    closeSide,
+                    OrderType.StopLoss,
+                    position.AbsoluteQuantity,
+                    limitPrice: null,
+                    stopPrice: request.StopLossPrice.Value,
+                    effectiveCapPrice: null,
+                    initialReservedAmount: 0m,
+                    idempotencyKey: $"pos-sl-{position.Id:N}-{ts}",
+                    now,
+                    leverage: position.Leverage,
+                    reduceOnly: true,
+                    isLiquidation: false,
+                    ocoGroupId: ocoGroupId);
+                if (slRes.IsFailure) return slRes.Error;
+                slOrder = slRes.Value;
+                _orderRepository.AddOrder(slOrder);
+                EnqueueOrderUpdated(slOrder, instrument.Symbol, now);
+            }
+
+            await _unitOfWork.SaveChangesAsync(ct);
+
+            return Result.Success(new SetPositionTpSlResponse(
+                instrument.Symbol,
+                tpOrder is not null ? ToOrderResponse(tpOrder, instrument.Symbol) : null,
+                slOrder is not null ? ToOrderResponse(slOrder, instrument.Symbol) : null,
+                cancelledCount));
+        }, cancellationToken);
+
+        if (outcome.IsSuccess && (outcome.Value.TakeProfitOrder is not null || outcome.Value.StopLossOrder is not null))
+        {
+            if (accountId == _demoActivityTracker.PrimaryDemoAccountId)
+            {
+                _demoActivityTracker.MarkDemoActive();
+            }
+
+            await _matchingNotifier.NotifyOrderPlacedAsync(instrument.Id, cancellationToken);
+        }
+
+        return outcome;
     }
 
     public async Task<Result<PortfolioReconciliationReport>> GetMyReconciliationAsync(
@@ -615,7 +844,11 @@ public sealed class PortfolioService : IPortfolioService
             order.RejectionReason,
             order.TriggeredAt,
             order.CreatedAt,
-            order.UpdatedAt);
+            order.UpdatedAt,
+            order.TakeProfitPrice,
+            order.StopLossPrice,
+            order.ParentOrderId,
+            order.OcoGroupId);
 
     private static Result<string> NormalizeIdempotencyKey(string? idempotencyKey)
     {

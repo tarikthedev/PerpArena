@@ -98,4 +98,74 @@ public sealed class OrderAndPositionStateMachineTests
         position.AverageEntryPrice.ShouldBe(0m);
         position.CumulativeRealizedPnl.ShouldBe(4_000m);
     }
+
+    [Fact]
+    public void Order_TakeProfit_ShouldStartPendingTriggerAndTransitionToOpenAndFilled()
+    {
+        var missingStop = Order.Create(
+            Guid.CreateVersion7(), Guid.CreateVersion7(),
+            OrderSide.Sell, OrderType.TakeProfit,
+            quantity: 1m, limitPrice: null, stopPrice: null, effectiveCapPrice: null,
+            initialReservedAmount: 0m, idempotencyKey: "tp-missing", Now, leverage: 5, reduceOnly: true);
+        missingStop.IsFailure.ShouldBeTrue();
+        missingStop.Error.Code.ShouldBe("order.stop_price_required");
+
+        var tp = Order.Create(
+            Guid.CreateVersion7(), Guid.CreateVersion7(),
+            OrderSide.Sell, OrderType.TakeProfit,
+            quantity: 2m, limitPrice: null, stopPrice: 70_000m, effectiveCapPrice: null,
+            initialReservedAmount: 0m, idempotencyKey: "tp-valid", Now, leverage: 5, reduceOnly: true).Value;
+
+        tp.Status.ShouldBe(OrderStatus.PendingTrigger);
+        tp.Trigger(Now.AddSeconds(1)).IsSuccess.ShouldBeTrue();
+        tp.Status.ShouldBe(OrderStatus.Open);
+        tp.TriggeredAt.ShouldBe(Now.AddSeconds(1));
+
+        tp.ApplyFill(2m, 70_100m, 0m, Now.AddSeconds(2)).IsSuccess.ShouldBeTrue();
+        tp.Status.ShouldBe(OrderStatus.Filled);
+    }
+
+    [Fact]
+    public void Order_BracketTpSlValidation_ShouldEnforceSideBoundsAndEntryOnly()
+    {
+        var acctId = Guid.CreateVersion7();
+        var instId = Guid.CreateVersion7();
+
+        // Long with SL >= TP must fail
+        var badLong = Order.Create(
+            acctId, instId, OrderSide.Buy, OrderType.Market, 1m,
+            limitPrice: null, stopPrice: null, effectiveCapPrice: 100m, initialReservedAmount: 20m,
+            idempotencyKey: "bad-long-bracket", Now, leverage: 5,
+            takeProfitPrice: 95m, stopLossPrice: 98m);
+        badLong.IsFailure.ShouldBeTrue();
+        badLong.Error.Code.ShouldBe("order.invalid_tp_sl_bounds");
+
+        // Short with TP >= SL must fail
+        var badShort = Order.Create(
+            acctId, instId, OrderSide.Sell, OrderType.Limit, 1m,
+            limitPrice: 100m, stopPrice: null, effectiveCapPrice: 100m, initialReservedAmount: 20m,
+            idempotencyKey: "bad-short-bracket", Now, leverage: 5,
+            takeProfitPrice: 105m, stopLossPrice: 102m);
+        badShort.IsFailure.ShouldBeTrue();
+        badShort.Error.Code.ShouldBe("order.invalid_tp_sl_bounds");
+
+        // Reduce-only order cannot attach TP/SL
+        var roBracket = Order.Create(
+            acctId, instId, OrderSide.Sell, OrderType.Market, 1m,
+            limitPrice: null, stopPrice: null, effectiveCapPrice: null, initialReservedAmount: 0m,
+            idempotencyKey: "ro-bracket", Now, leverage: 5, reduceOnly: true,
+            takeProfitPrice: 90m);
+        roBracket.IsFailure.ShouldBeTrue();
+        roBracket.Error.Code.ShouldBe("order.bracket_not_allowed");
+
+        // Valid Long bracket succeeds
+        var goodLong = Order.Create(
+            acctId, instId, OrderSide.Buy, OrderType.Market, 1m,
+            limitPrice: null, stopPrice: null, effectiveCapPrice: 102m, initialReservedAmount: 20.4m,
+            idempotencyKey: "good-long-bracket", Now, leverage: 5,
+            takeProfitPrice: 110m, stopLossPrice: 95m);
+        goodLong.IsSuccess.ShouldBeTrue();
+        goodLong.Value.TakeProfitPrice.ShouldBe(110m);
+        goodLong.Value.StopLossPrice.ShouldBe(95m);
+    }
 }

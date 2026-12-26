@@ -34,6 +34,7 @@ public sealed class OrderService : IOrderService
     private readonly IOutboxWriter _outboxWriter;
     private readonly ICurrentUser _currentUser;
     private readonly IClock _clock;
+    private readonly IDemoActivityTracker _demoActivityTracker;
     private readonly TradingOptions _tradingOptions;
     private readonly IValidator<PlaceOrderRequest> _placeOrderValidator;
 
@@ -50,6 +51,7 @@ public sealed class OrderService : IOrderService
         IOutboxWriter outboxWriter,
         ICurrentUser currentUser,
         IClock clock,
+        IDemoActivityTracker demoActivityTracker,
         IOptions<TradingOptions> tradingOptions,
         IValidator<PlaceOrderRequest> placeOrderValidator)
     {
@@ -65,6 +67,7 @@ public sealed class OrderService : IOrderService
         _outboxWriter = outboxWriter;
         _currentUser = currentUser;
         _clock = clock;
+        _demoActivityTracker = demoActivityTracker;
         _tradingOptions = tradingOptions.Value;
         _placeOrderValidator = placeOrderValidator;
     }
@@ -94,7 +97,7 @@ public sealed class OrderService : IOrderService
 
         var normalizedSymbol = request.Symbol.Trim().ToUpperInvariant();
         var canonicalPayload = FormattableString.Invariant(
-            $"place|{normalizedSymbol}|{request.Side}|{request.Type}|{request.Quantity:G29}|{request.LimitPrice:G29}|{request.StopPrice:G29}|{request.Leverage}|{request.ReduceOnly}");
+            $"place|{normalizedSymbol}|{request.Side}|{request.Type}|{request.Quantity:G29}|{request.LimitPrice:G29}|{request.StopPrice:G29}|{request.Leverage}|{request.ReduceOnly}|{request.TakeProfitPrice:G29}|{request.StopLossPrice:G29}");
         var requestHash = _idempotencyStore.ComputeRequestHash(canonicalPayload);
 
         var acquire = await _idempotencyStore.TryAcquireAsync(
@@ -124,6 +127,11 @@ public sealed class OrderService : IOrderService
             {
                 await _idempotencyStore.MarkFailedAsync(recordId, CancellationToken.None);
                 return outcome.Error;
+            }
+
+            if (_currentUser.AccountId == _demoActivityTracker.PrimaryDemoAccountId)
+            {
+                _demoActivityTracker.MarkDemoActive();
             }
 
             await _matchingNotifier.NotifyOrderPlacedAsync(outcome.Value.InstrumentId, cancellationToken);
@@ -297,6 +305,46 @@ public sealed class OrderService : IOrderService
                 $"Live market quote for '{instrument.Symbol}' is unavailable or stale.");
         }
 
+        if (request.TakeProfitPrice.HasValue || request.StopLossPrice.HasValue)
+        {
+            var refPrice = request.Type == OrderType.Limit
+                ? request.LimitPrice!.Value
+                : (request.Side == OrderSide.Buy ? quote!.AskPrice : quote!.BidPrice);
+
+            if (request.Side == OrderSide.Buy)
+            {
+                if (request.TakeProfitPrice.HasValue && request.TakeProfitPrice.Value <= refPrice)
+                {
+                    return Error.Validation(
+                        "order.invalid_tp_sl_price",
+                        $"For a Long order, Take-Profit price ({request.TakeProfitPrice.Value}) must be above reference price ({refPrice}).");
+                }
+
+                if (request.StopLossPrice.HasValue && request.StopLossPrice.Value >= refPrice)
+                {
+                    return Error.Validation(
+                        "order.invalid_tp_sl_price",
+                        $"For a Long order, Stop-Loss price ({request.StopLossPrice.Value}) must be below reference price ({refPrice}).");
+                }
+            }
+            else
+            {
+                if (request.TakeProfitPrice.HasValue && request.TakeProfitPrice.Value >= refPrice)
+                {
+                    return Error.Validation(
+                        "order.invalid_tp_sl_price",
+                        $"For a Short order, Take-Profit price ({request.TakeProfitPrice.Value}) must be below reference price ({refPrice}).");
+                }
+
+                if (request.StopLossPrice.HasValue && request.StopLossPrice.Value <= refPrice)
+                {
+                    return Error.Validation(
+                        "order.invalid_tp_sl_price",
+                        $"For a Short order, Stop-Loss price ({request.StopLossPrice.Value}) must be above reference price ({refPrice}).");
+                }
+            }
+        }
+
         var accountId = _currentUser.AccountId;
 
         return await _transactionRunner.ExecuteInTransactionAsync<Result<OrderResponse>>(async ct =>
@@ -438,7 +486,9 @@ public sealed class OrderService : IOrderService
                 now,
                 leverage,
                 request.ReduceOnly,
-                isLiquidation: false);
+                isLiquidation: false,
+                takeProfitPrice: request.TakeProfitPrice,
+                stopLossPrice: request.StopLossPrice);
             if (orderResult.IsFailure)
             {
                 return orderResult.Error;
@@ -662,6 +712,20 @@ public sealed class OrderService : IOrderService
                 $"Stop price must be a multiple of tick size {instrument.TickSize} for '{instrument.Symbol}'.");
         }
 
+        if (request.TakeProfitPrice.HasValue && !MoneyMath.IsMultipleOfStep(request.TakeProfitPrice.Value, instrument.TickSize))
+        {
+            return Error.Validation(
+                "order.invalid_tick_size",
+                $"Take-profit price must be a multiple of tick size {instrument.TickSize} for '{instrument.Symbol}'.");
+        }
+
+        if (request.StopLossPrice.HasValue && !MoneyMath.IsMultipleOfStep(request.StopLossPrice.Value, instrument.TickSize))
+        {
+            return Error.Validation(
+                "order.invalid_tick_size",
+                $"Stop-loss price must be a multiple of tick size {instrument.TickSize} for '{instrument.Symbol}'.");
+        }
+
         return null;
     }
 
@@ -745,5 +809,9 @@ public sealed class OrderService : IOrderService
             order.RejectionReason,
             order.TriggeredAt,
             order.CreatedAt,
-            order.UpdatedAt);
+            order.UpdatedAt,
+            order.TakeProfitPrice,
+            order.StopLossPrice,
+            order.ParentOrderId,
+            order.OcoGroupId);
 }

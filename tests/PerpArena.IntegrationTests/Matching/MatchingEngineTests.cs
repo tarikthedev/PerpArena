@@ -211,25 +211,25 @@ public sealed class MatchingEngineTests : IClassFixture<ApiWebApplicationFactory
     public async Task StopLossOrder_WhenPriceGapsPastStop_ShouldTriggerAndExecuteAtGapPrice()
     {
         var user = await RegisterUserAsync();
-        var instrumentId = await GetInstrumentIdAsync("TONUSDT");
+        var instrumentId = await GetInstrumentIdAsync("HYPEUSDT");
         var marketData = _factory.Services.GetRequiredService<IMarketDataProvider>();
 
-        // Open Long 100 TON @ 10.00 (5x => margin 200, fee 0.40)
-        marketData.UpdateQuote(new MarketQuote("TONUSDT", 9.99m, 10.00m, 500m, 500m, DateTimeOffset.UtcNow));
+        // Open Long 10 HYPE @ 50.000 (5x => margin 100, fee 0.20)
+        marketData.UpdateQuote(new MarketQuote("HYPEUSDT", 49.990m, 50.000m, 500m, 500m, DateTimeOffset.UtcNow));
         var openLong = await PlaceOrderAsync(
             user.AccessToken,
-            new PlaceOrderRequest("TONUSDT", OrderSide.Buy, OrderType.Limit, 100m, LimitPrice: 10.00m, Leverage: 5));
+            new PlaceOrderRequest("HYPEUSDT", OrderSide.Buy, OrderType.Limit, 10m, LimitPrice: 50.000m, Leverage: 5));
         await WaitForOrderStatusAsync(openLong.Id, OrderStatus.Filled);
 
-        // Place Reduce-Only Stop-Loss Sell @ 9.00
+        // Place Reduce-Only Stop-Loss Sell @ 48.000
         var stopLoss = await PlaceOrderAsync(
             user.AccessToken,
-            new PlaceOrderRequest("TONUSDT", OrderSide.Sell, OrderType.StopLoss, 100m, StopPrice: 9.00m, ReduceOnly: true));
+            new PlaceOrderRequest("HYPEUSDT", OrderSide.Sell, OrderType.StopLoss, 10m, StopPrice: 48.000m, ReduceOnly: true));
         stopLoss.Status.ShouldBe("PendingTrigger");
         stopLoss.InitialReservedAmount.ShouldBe(0m);
 
-        // Price gaps straight past 9.00 down to Bid = 7.50
-        marketData.UpdateQuote(new MarketQuote("TONUSDT", 7.50m, 7.55m, 500m, 500m, DateTimeOffset.UtcNow, MarkPrice: 7.52m));
+        // Price gaps straight past 48.000 down to Bid = 45.500
+        marketData.UpdateQuote(new MarketQuote("HYPEUSDT", 45.500m, 45.550m, 500m, 500m, DateTimeOffset.UtcNow, MarkPrice: 45.520m));
         await RunMatchAsync(instrumentId);
         await WaitForOrderStatusAsync(stopLoss.Id, OrderStatus.Filled);
 
@@ -237,16 +237,16 @@ public sealed class MatchingEngineTests : IClassFixture<ApiWebApplicationFactory
         var db = scope.ServiceProvider.GetRequiredService<PerpArenaDbContext>();
         var filledStop = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == stopLoss.Id);
         filledStop.TriggeredAt.ShouldNotBeNull();
-        filledStop.AverageFillPrice.ShouldBe(7.50m);
+        filledStop.AverageFillPrice.ShouldBe(45.500m);
 
         var pos = await db.Positions.AsNoTracking()
             .SingleAsync(p => p.AccountId == user.User.AccountId && p.InstrumentId == instrumentId);
         pos.NetQuantity.ShouldBe(0m);
         pos.InitialMargin.ShouldBe(0m);
-        // -0.40 open fee + (7.50 - 10.00)*100 raw loss - 0.30 close fee = -250.70
-        pos.CumulativeRealizedPnl.ShouldBe(-250.70m);
+        // -0.20 open fee + (45.50 - 50.00)*10 raw loss - 0.182 close fee = -45.382
+        pos.CumulativeRealizedPnl.ShouldBe(-45.382m);
 
-        await VerifyFullReconciliationAsync(user.AccessToken, expectedAvailable: 99_749.30m, expectedReserved: 0m, expectedPosMargin: 0m);
+        await VerifyFullReconciliationAsync(user.AccessToken, expectedAvailable: 99_954.618m, expectedReserved: 0m, expectedPosMargin: 0m);
     }
 
     [Fact]

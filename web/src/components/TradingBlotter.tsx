@@ -5,6 +5,7 @@ import {
   ListOrdered,
   Lock,
   Minus,
+  Play,
   Plus,
   RefreshCw,
   X,
@@ -42,7 +43,7 @@ function StatusBadge({ status }: { status: OrderStatus }) {
 }
 
 export function TradingBlotter() {
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const { isAuthenticated, openAuthModal, loginDemo } = useAuth();
   const {
     instruments,
     portfolio,
@@ -56,6 +57,7 @@ export function TradingBlotter() {
     setSelectedSymbol,
     cancelOrder,
     closePosition,
+    setPositionTpSl,
     refreshBlotter,
     loadMoreOrderHistory,
     loadMoreTrades,
@@ -66,11 +68,70 @@ export function TradingBlotter() {
   const [tab, setTab] = useState<BlotterTab>('positions');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
 
   // Partial close panel state
   const [partialSymbol, setPartialSymbol] = useState<string | null>(null);
   const [partialQty, setPartialQty] = useState<string>('');
   const [partialCancelOrders, setPartialCancelOrders] = useState<boolean>(false);
+
+  // Inline TP/SL editor state
+  const [tpSlSymbol, setTpSlSymbol] = useState<string | null>(null);
+  const [tpInput, setTpInput] = useState<string>('');
+  const [slInput, setSlInput] = useState<string>('');
+
+  const handleTryDemo = async () => {
+    setDemoLoading(true);
+    try {
+      await loginDemo();
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: 'Demo Failed',
+        description: err instanceof ApiError ? err.message : 'Unable to start demo session.',
+      });
+    } finally {
+      setDemoLoading(false);
+    }
+  };
+
+  const openTpSlPanel = (pos: PositionResponse) => {
+    if (tpSlSymbol === pos.symbol) {
+      setTpSlSymbol(null);
+      return;
+    }
+    setPartialSymbol(null);
+    setTpSlSymbol(pos.symbol);
+    setTpInput(pos.takeProfitPrice ? String(pos.takeProfitPrice) : '');
+    setSlInput(pos.stopLossPrice ? String(pos.stopLossPrice) : '');
+  };
+
+  const handleSaveTpSl = async (pos: PositionResponse, clear = false) => {
+    const tp = clear || tpInput.trim() === '' ? null : Number(tpInput);
+    const sl = clear || slInput.trim() === '' ? null : Number(slInput);
+    if (tp !== null && (!Number.isFinite(tp) || tp <= 0)) {
+      pushToast({ tone: 'error', title: 'Invalid Take-Profit', description: 'Enter a valid positive price.' });
+      return;
+    }
+    if (sl !== null && (!Number.isFinite(sl) || sl <= 0)) {
+      pushToast({ tone: 'error', title: 'Invalid Stop-Loss', description: 'Enter a valid positive price.' });
+      return;
+    }
+
+    setBusyId(`tpsl:${pos.symbol}`);
+    try {
+      await setPositionTpSl(pos.symbol, tp, sl);
+      setTpSlSymbol(null);
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        title: `TP/SL ${pos.symbol} Failed`,
+        description: err instanceof ApiError ? err.message : 'Unable to update TP/SL levels.',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const getInst = (symbol: string) => instruments.find((i) => i.symbol === symbol);
 
@@ -108,6 +169,7 @@ export function TradingBlotter() {
     const min = inst?.minQuantity ?? lot;
     const half = Math.max(min, quantizeToStep(pos.absoluteQuantity * 0.5, lot, 'floor'));
     const initial = Math.min(pos.absoluteQuantity, half);
+    setTpSlSymbol(null);
     setPartialSymbol(pos.symbol);
     setPartialQty(String(initial));
     setPartialCancelOrders(false);
@@ -225,7 +287,16 @@ export function TradingBlotter() {
                 Long or Short up to 20x leverage with Cross Margin &amp; real-time liquidation protection.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                disabled={demoLoading}
+                onClick={() => void handleTryDemo()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25 disabled:opacity-60"
+              >
+                <Play className="h-3 w-3 fill-current" />
+                {demoLoading ? 'Loading Demo…' : 'Try Demo Account'}
+              </button>
               <button
                 type="button"
                 onClick={() => openAuthModal('login')}
@@ -245,7 +316,7 @@ export function TradingBlotter() {
         ) : (
           <>
             {tab === 'positions' && (
-              <table className="w-full min-w-[860px] text-left text-xs">
+              <table className="w-full min-w-[960px] text-left text-xs">
                 <thead className="sticky top-0 bg-[#161a26] text-[10px] tracking-wider text-[#868993] uppercase">
                   <tr>
                     <th className="px-4 py-2 font-medium">Contract</th>
@@ -254,6 +325,7 @@ export function TradingBlotter() {
                     <th className="px-3 py-2 text-right font-medium">Entry</th>
                     <th className="px-3 py-2 text-right font-medium">Mark</th>
                     <th className="px-3 py-2 text-right font-medium">Liq. Price</th>
+                    <th className="px-3 py-2 text-right font-medium">TP / SL</th>
                     <th className="px-3 py-2 text-right font-medium">Margin</th>
                     <th className="px-3 py-2 text-right font-medium">Unrealized PnL (ROE)</th>
                     <th className="px-4 py-2 text-right font-medium">Action</th>
@@ -261,12 +333,13 @@ export function TradingBlotter() {
                 </thead>
                 <tbody className="divide-y divide-[#1e222d] font-mono tabular-nums">
                   {openPositions.length === 0 ? (
-                    <EmptyRow colSpan={9} text="No open perpetual positions yet. Go Long or Short to start." />
+                    <EmptyRow colSpan={10} text="No open perpetual positions yet. Go Long or Short to start." />
                   ) : (
                     openPositions.map((pos) => {
                       const inst = getInst(pos.symbol);
                       const uPnl = pos.unrealizedPnl ?? 0;
                       const isPartialOpen = partialSymbol === pos.symbol;
+                      const isTpSlOpen = tpSlSymbol === pos.symbol;
                       const parsedPartial = Number(partialQty);
                       const validPartial =
                         Number.isFinite(parsedPartial) &&
@@ -274,6 +347,17 @@ export function TradingBlotter() {
                         parsedPartial <= pos.absoluteQuantity;
                       const isClosingFull =
                         validPartial && Math.abs(parsedPartial - pos.absoluteQuantity) < 1e-12;
+
+                      const tpPreviewNum = Number(tpInput);
+                      const slPreviewNum = Number(slInput);
+                      const estTp =
+                        tpInput.trim() !== '' && Number.isFinite(tpPreviewNum) && tpPreviewNum > 0
+                          ? (tpPreviewNum - pos.averageEntryPrice) * pos.netQuantity
+                          : null;
+                      const estSl =
+                        slInput.trim() !== '' && Number.isFinite(slPreviewNum) && slPreviewNum > 0
+                          ? (slPreviewNum - pos.averageEntryPrice) * pos.netQuantity
+                          : null;
 
                       return (
                         <Fragment key={pos.positionId}>
@@ -312,6 +396,24 @@ export function TradingBlotter() {
                                 ? formatPrice(pos.liquidationPrice, inst?.tickSize)
                                 : '—'}
                             </td>
+                            <td className="px-3 py-2 text-right text-[10px] leading-tight">
+                              {pos.takeProfitPrice || pos.stopLossPrice ? (
+                                <div className="flex flex-col items-end">
+                                  {pos.takeProfitPrice && (
+                                    <span className="text-[#089981]">
+                                      TP {formatPrice(pos.takeProfitPrice, inst?.tickSize)}
+                                    </span>
+                                  )}
+                                  {pos.stopLossPrice && (
+                                    <span className="text-[#f23645]">
+                                      SL {formatPrice(pos.stopLossPrice, inst?.tickSize)}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[#686d78]">—</span>
+                              )}
+                            </td>
                             <td className="px-3 py-2 text-right text-[#a5aab5]">
                               {formatCurrency(pos.initialMargin)}
                             </td>
@@ -331,6 +433,17 @@ export function TradingBlotter() {
                             </td>
                             <td className="px-4 py-2 text-right font-sans">
                               <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => openTpSlPanel(pos)}
+                                  className={`cursor-pointer rounded border px-2 py-1 text-[11px] font-medium transition ${
+                                    isTpSlOpen
+                                      ? 'border-[#089981] bg-[#089981]/20 text-emerald-200'
+                                      : 'border-[#2e3446] bg-[#1e222d] text-[#d1d4dc] hover:border-[#089981]/60 hover:text-white'
+                                  }`}
+                                >
+                                  TP/SL
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => openPartialPanel(pos)}
@@ -354,9 +467,91 @@ export function TradingBlotter() {
                             </td>
                           </tr>
 
+                          {isTpSlOpen && (
+                            <tr className="bg-[#0f131d]">
+                              <td colSpan={10} className="px-4 py-2.5 font-sans">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    <span className="text-[11px] font-medium text-[#a5aab5]">
+                                      {pos.symbol} ({pos.side}) OCO TP/SL:
+                                    </span>
+
+                                    <div className="flex items-center gap-1.5">
+                                      <label className="text-[10px] font-semibold text-[#089981] uppercase">
+                                        TP
+                                      </label>
+                                      <input
+                                        type="number"
+                                        step={inst?.tickSize ?? 0.01}
+                                        min="0"
+                                        value={tpInput}
+                                        onChange={(e) => setTpInput(e.target.value)}
+                                        placeholder="Optional"
+                                        className="h-7 w-28 rounded border border-[#2e3446] bg-[#0b0e14] px-2 font-mono text-xs text-white tabular-nums outline-none focus:border-[#089981]"
+                                      />
+                                      {estTp !== null && (
+                                        <span className="font-mono text-[10px] text-[#089981]">
+                                          {formatCurrency(estTp, { signed: true })}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5">
+                                      <label className="text-[10px] font-semibold text-[#f23645] uppercase">
+                                        SL
+                                      </label>
+                                      <input
+                                        type="number"
+                                        step={inst?.tickSize ?? 0.01}
+                                        min="0"
+                                        value={slInput}
+                                        onChange={(e) => setSlInput(e.target.value)}
+                                        placeholder="Optional"
+                                        className="h-7 w-28 rounded border border-[#2e3446] bg-[#0b0e14] px-2 font-mono text-xs text-white tabular-nums outline-none focus:border-[#f23645]"
+                                      />
+                                      {estSl !== null && (
+                                        <span className="font-mono text-[10px] text-[#f23645]">
+                                          {formatCurrency(estSl, { signed: true })}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-2">
+                                    {(pos.takeProfitPrice || pos.stopLossPrice) && (
+                                      <button
+                                        type="button"
+                                        disabled={busyId === `tpsl:${pos.symbol}`}
+                                        onClick={() => void handleSaveTpSl(pos, true)}
+                                        className="cursor-pointer rounded border border-rose-500/35 px-2.5 py-1 text-[11px] text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setTpSlSymbol(null)}
+                                      className="cursor-pointer rounded border border-[#2e3446] px-2.5 py-1 text-[11px] text-[#868993] hover:text-white"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyId === `tpsl:${pos.symbol}`}
+                                      onClick={() => void handleSaveTpSl(pos, false)}
+                                      className="cursor-pointer rounded bg-[#089981] px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-[#07856f] disabled:opacity-40"
+                                    >
+                                      {busyId === `tpsl:${pos.symbol}` ? 'Saving…' : 'Save TP/SL'}
+                                    </button>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+
                           {isPartialOpen && (
                             <tr className="bg-[#0f131d]">
-                              <td colSpan={9} className="px-4 py-2.5 font-sans">
+                              <td colSpan={10} className="px-4 py-2.5 font-sans">
                                 <div className="flex flex-wrap items-center justify-between gap-3">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="text-[11px] font-medium text-[#a5aab5]">
@@ -668,7 +863,17 @@ function OrdersTable({
             const tickSize = getTickSize(order.symbol);
             const lotSize = getLotSize(order.symbol);
             const targetPrice =
-              order.type === 'StopLoss' ? order.stopPrice : order.type === 'Limit' ? order.limitPrice : null;
+              order.type === 'StopLoss' || order.type === 'TakeProfit'
+                ? order.stopPrice
+                : order.type === 'Limit'
+                  ? order.limitPrice
+                  : null;
+            const typeLabel =
+              order.type === 'StopLoss'
+                ? 'Stop Loss'
+                : order.type === 'TakeProfit'
+                  ? 'Take Profit'
+                  : order.type;
 
             return (
               <tr key={order.id} className="hover:bg-[#1a1f2b]">
@@ -689,6 +894,11 @@ function OrdersTable({
                       RO
                     </span>
                   )}
+                  {order.ocoGroupId && (
+                    <span className="ml-1 rounded bg-amber-500/15 px-1 py-0.25 text-[9px] text-amber-300">
+                      OCO
+                    </span>
+                  )}
                   {order.isLiquidation && (
                     <span className="ml-1 rounded bg-rose-500/20 px-1 py-0.25 text-[9px] text-rose-300">
                       LIQ
@@ -699,8 +909,16 @@ function OrdersTable({
                   <span className={`font-semibold ${order.side === 'Buy' ? 'text-[#089981]' : 'text-[#f23645]'}`}>
                     {order.side === 'Buy' ? 'Long' : 'Short'}
                   </span>
-                  <span className="ml-1.5 text-[11px] text-[#868993]">
-                    {order.type === 'StopLoss' ? 'Stop' : order.type}
+                  <span
+                    className={`ml-1.5 text-[11px] ${
+                      order.type === 'TakeProfit'
+                        ? 'text-[#089981]'
+                        : order.type === 'StopLoss'
+                          ? 'text-amber-300'
+                          : 'text-[#868993]'
+                    }`}
+                  >
+                    {typeLabel}
                   </span>
                 </td>
                 <td className="px-3 py-2 font-sans">
@@ -710,7 +928,21 @@ function OrdersTable({
                   {formatQuantity(order.filledQuantity, lotSize)} / {formatQuantity(order.quantity, lotSize)}
                 </td>
                 <td className="px-3 py-2 text-right text-[#d1d4dc]">
-                  {targetPrice ? formatPrice(targetPrice, tickSize) : 'Market'}
+                  <div>{targetPrice ? formatPrice(targetPrice, tickSize) : 'Market'}</div>
+                  {(order.takeProfitPrice || order.stopLossPrice) && (
+                    <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[9px]">
+                      {order.takeProfitPrice && (
+                        <span className="text-[#089981]">
+                          TP {formatPrice(order.takeProfitPrice, tickSize)}
+                        </span>
+                      )}
+                      {order.stopLossPrice && (
+                        <span className="text-[#f23645]">
+                          SL {formatPrice(order.stopLossPrice, tickSize)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td className="px-3 py-2 text-right text-[#a5aab5]">
                   {order.remainingReservedAmount > 0 ? formatCurrency(order.remainingReservedAmount) : '—'}

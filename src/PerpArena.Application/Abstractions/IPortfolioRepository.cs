@@ -1,4 +1,5 @@
 using PerpArena.Application.Modules.Portfolio;
+using PerpArena.Domain.Orders;
 using PerpArena.Domain.Portfolio;
 
 namespace PerpArena.Application.Abstractions;
@@ -21,6 +22,10 @@ public interface IPortfolioRepository
     Task<IReadOnlyList<Guid>> GetActiveOrderIdsForInstrumentAsync(
         Guid accountId,
         Guid instrumentId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<Order>> GetActiveTpSlOrdersForAccountAsync(
+        Guid accountId,
         CancellationToken cancellationToken = default);
 
     Task<PortfolioReconciliationReport?> GetFullReconciliationReportAsync(

@@ -1,5 +1,5 @@
 export type OrderSide = 'Buy' | 'Sell';
-export type OrderType = 'Market' | 'Limit' | 'StopLoss';
+export type OrderType = 'Market' | 'Limit' | 'StopLoss' | 'TakeProfit';
 export type OrderStatus =
   | 'PendingTrigger'
   | 'Open'
@@ -135,6 +135,8 @@ export interface PlaceOrderRequest {
   stopPrice?: number | null;
   leverage?: number | null;
   reduceOnly?: boolean;
+  takeProfitPrice?: number | null;
+  stopLossPrice?: number | null;
 }
 
 export interface OrderResponse {
@@ -162,6 +164,10 @@ export interface OrderResponse {
   triggeredAt: string | null;
   createdAt: string;
   updatedAt: string;
+  takeProfitPrice?: number | null;
+  stopLossPrice?: number | null;
+  parentOrderId?: string | null;
+  ocoGroupId?: string | null;
 }
 
 export interface OrderPageResponse {
@@ -190,6 +196,8 @@ export interface PositionResponse {
   cumulativeRealizedPnl: number;
   isQuoteStaleOrMissing: boolean;
   updatedAt: string;
+  takeProfitPrice?: number | null;
+  stopLossPrice?: number | null;
 }
 
 export interface PortfolioSummaryResponse {
@@ -241,6 +249,18 @@ export interface ClosePositionRequest {
 
 export interface ClosePositionResponse {
   closeOrder: OrderResponse;
+  cancelledOrdersCount: number;
+}
+
+export interface SetPositionTpSlRequest {
+  takeProfitPrice: number | null;
+  stopLossPrice: number | null;
+}
+
+export interface SetPositionTpSlResponse {
+  symbol: string;
+  takeProfitOrder: OrderResponse | null;
+  stopLossOrder: OrderResponse | null;
   cancelledOrdersCount: number;
 }
 

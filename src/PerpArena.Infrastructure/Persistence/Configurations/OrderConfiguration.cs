@@ -21,7 +21,9 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
             table.HasCheckConstraint("ck_orders_stop_price_positive", "stop_price IS NULL OR stop_price > 0");
             table.HasCheckConstraint("ck_orders_effective_cap_price_positive", "effective_cap_price IS NULL OR effective_cap_price > 0");
             table.HasCheckConstraint("ck_orders_limit_requires_limit_price", "order_type <> 2 OR limit_price IS NOT NULL");
-            table.HasCheckConstraint("ck_orders_stop_requires_stop_price", "order_type <> 3 OR stop_price IS NOT NULL");
+            table.HasCheckConstraint("ck_orders_stop_requires_stop_price", "order_type NOT IN (3, 4) OR stop_price IS NOT NULL");
+            table.HasCheckConstraint("ck_orders_take_profit_price_positive", "take_profit_price IS NULL OR take_profit_price > 0");
+            table.HasCheckConstraint("ck_orders_stop_loss_price_positive", "stop_loss_price IS NULL OR stop_loss_price > 0");
         });
 
         builder.HasKey(o => o.Id);
@@ -37,6 +39,10 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.Property(o => o.LimitPrice).HasColumnName("limit_price").HasPrecision(20, 8);
         builder.Property(o => o.StopPrice).HasColumnName("stop_price").HasPrecision(20, 8);
         builder.Property(o => o.EffectiveCapPrice).HasColumnName("effective_cap_price").HasPrecision(20, 8);
+        builder.Property(o => o.TakeProfitPrice).HasColumnName("take_profit_price").HasPrecision(20, 8);
+        builder.Property(o => o.StopLossPrice).HasColumnName("stop_loss_price").HasPrecision(20, 8);
+        builder.Property(o => o.ParentOrderId).HasColumnName("parent_order_id");
+        builder.Property(o => o.OcoGroupId).HasColumnName("oco_group_id");
         builder.Property(o => o.InitialReservedAmount).HasColumnName("initial_reserved_amount").HasPrecision(20, 8).IsRequired();
         builder.Property(o => o.RemainingReservedAmount).HasColumnName("remaining_reserved_amount").HasPrecision(20, 8).IsRequired();
         builder.Property(o => o.Leverage).HasColumnName("leverage").HasDefaultValue(5).IsRequired();
@@ -75,6 +81,10 @@ public sealed class OrderConfiguration : IEntityTypeConfiguration<Order>
         builder.HasIndex(o => new { o.AccountId, o.CreatedAt, o.Id })
             .IsDescending(false, true, true)
             .HasDatabaseName("ix_orders_account_created");
+
+        builder.HasIndex(o => o.OcoGroupId)
+            .HasFilter("oco_group_id IS NOT NULL AND status IN (1, 2, 3)")
+            .HasDatabaseName("ix_orders_oco_group");
 
         builder.Ignore(o => o.RemainingQuantity);
         builder.Ignore(o => o.DomainEvents);

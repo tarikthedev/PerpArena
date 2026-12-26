@@ -2,13 +2,14 @@ import {
   ArrowRight,
   LineChart,
   Lock,
+  Play,
   Radio,
   ShieldCheck,
   Trophy,
   Users,
   Zap,
 } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../context/AuthContext';
@@ -17,8 +18,21 @@ import { formatPrice, quoteMidPrice } from '../lib/format';
 
 export function LandingPage() {
   const navigate = useNavigate();
-  const { isAuthenticated, openAuthModal } = useAuth();
+  const { isAuthenticated, openAuthModal, loginDemo } = useAuth();
   const { instruments, quotesBySymbol, setSelectedSymbol } = useTrading();
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  const handleTryDemo = async () => {
+    setDemoLoading(true);
+    try {
+      await loginDemo();
+      navigate('/terminal');
+    } catch {
+      openAuthModal('login');
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const topMarkets = useMemo(() => {
     return [...instruments]
@@ -67,13 +81,24 @@ export function LandingPage() {
 
           <div className="flex items-center gap-2.5">
             {!isAuthenticated && (
-              <button
-                type="button"
-                onClick={() => openAuthModal('login')}
-                className="cursor-pointer rounded-md border border-[#2e3446] bg-[#131722] px-3.5 py-1.5 text-xs font-medium text-[#d1d4dc] transition hover:text-white"
-              >
-                Sign In
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={demoLoading}
+                  onClick={() => void handleTryDemo()}
+                  className="hidden cursor-pointer items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50 sm:inline-flex"
+                >
+                  <Play className="h-3 w-3 fill-current" />
+                  {demoLoading ? 'Loading Demo…' : 'Try Demo'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  className="cursor-pointer rounded-md border border-[#2e3446] bg-[#131722] px-3.5 py-1.5 text-xs font-medium text-[#d1d4dc] transition hover:text-white"
+                >
+                  Sign In
+                </button>
+              </>
             )}
             <Link
               to="/terminal"
@@ -108,6 +133,17 @@ export function LandingPage() {
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+          {!isAuthenticated && (
+            <button
+              type="button"
+              disabled={demoLoading}
+              onClick={() => void handleTryDemo()}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-6 py-3 text-sm font-semibold text-emerald-300 shadow-lg shadow-emerald-500/10 transition hover:bg-emerald-500/25 disabled:opacity-60"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              {demoLoading ? 'Loading Demo Account…' : 'Try Demo Account'}
+            </button>
+          )}
           <Link
             to="/terminal"
             className="inline-flex items-center gap-2 rounded-lg bg-[#2962ff] px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-[#2962ff]/25 transition hover:bg-[#1e53e5]"
