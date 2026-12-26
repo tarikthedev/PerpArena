@@ -15,7 +15,7 @@ const MARKET_SLIPPAGE_BUFFER = 0.02;
 const LEVERAGE_PRESETS = [1, 2, 3, 5, 10, 15, 20];
 
 function lastQtyKey(symbol: string): string {
-  return `tradecore.lastQty.v1:${symbol.toUpperCase()}`;
+  return `perparena.lastQty.v1:${symbol.toUpperCase()}`;
 }
 
 function stepPresetsForLot(lotSize: number): { presets: number[]; defaultStep: number } {

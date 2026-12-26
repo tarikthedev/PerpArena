@@ -9,14 +9,14 @@ RUN npm run build
 # Stage 2: Build & publish ASP.NET Core 10 API
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS backend
 WORKDIR /src
-COPY Directory.Build.props Directory.Packages.props global.json TradeCoreEngine.sln ./
-COPY src/TradeCore.Domain/TradeCore.Domain.csproj src/TradeCore.Domain/
-COPY src/TradeCore.Application/TradeCore.Application.csproj src/TradeCore.Application/
-COPY src/TradeCore.Infrastructure/TradeCore.Infrastructure.csproj src/TradeCore.Infrastructure/
-COPY src/TradeCore.Api/TradeCore.Api.csproj src/TradeCore.Api/
-RUN dotnet restore src/TradeCore.Api/TradeCore.Api.csproj
+COPY Directory.Build.props Directory.Packages.props global.json PerpArena.sln ./
+COPY src/PerpArena.Domain/PerpArena.Domain.csproj src/PerpArena.Domain/
+COPY src/PerpArena.Application/PerpArena.Application.csproj src/PerpArena.Application/
+COPY src/PerpArena.Infrastructure/PerpArena.Infrastructure.csproj src/PerpArena.Infrastructure/
+COPY src/PerpArena.Api/PerpArena.Api.csproj src/PerpArena.Api/
+RUN dotnet restore src/PerpArena.Api/PerpArena.Api.csproj
 COPY src/ src/
-RUN dotnet publish src/TradeCore.Api/TradeCore.Api.csproj -c Release -o /app/publish --no-restore
+RUN dotnet publish src/PerpArena.Api/PerpArena.Api.csproj -c Release -o /app/publish --no-restore
 
 # Stage 3: Minimal production runtime serving API + SignalR + React SPA
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
@@ -30,4 +30,4 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
     Outbox__PollIntervalMs=360000
 
 EXPOSE 8000
-ENTRYPOINT ["dotnet", "TradeCore.Api.dll"]
+ENTRYPOINT ["dotnet", "PerpArena.Api.dll"]

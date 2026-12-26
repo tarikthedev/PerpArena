@@ -12,7 +12,7 @@ import {
 import { api, configureApiAuthBridge, refreshAccessTokenSingleFlight } from '../lib/apiClient';
 import type { AuthResponse, AuthUserDto } from '../types/api';
 
-const STORAGE_KEY = 'tradecore.session.v1';
+const STORAGE_KEY = 'perparena.session.v1';
 
 interface StoredSession {
   accessToken: string;

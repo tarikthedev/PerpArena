@@ -27,15 +27,15 @@ An educational **USD-M Perpetual Futures Paper Trading & Order Matching Engine**
 
 ```text
 src/
-├── TradeCore.Domain          # Zero external dependencies — entities, state machines, MoneyMath, FuturesMarginCalculator
-├── TradeCore.Application     # Use cases, FluentValidation, DTOs, OrderMatchingEngine, PerformanceAnalyticsCalculator
-├── TradeCore.Infrastructure  # EF Core 10, Npgsql, PostgresRowLocker, PostgresIdempotencyStore, OutboxDispatcherWorker, ConnectionStringNormalizer, Binance live feeds, Argon2id, JWT
-└── TradeCore.Api             # Thin controllers, SignalR hubs, Rate Limiting, CORS, ForwardedHeaders, SecurityHeadersMiddleware, Swagger/OpenAPI
+├── PerpArena.Domain          # Zero external dependencies — entities, state machines, MoneyMath, FuturesMarginCalculator
+├── PerpArena.Application     # Use cases, FluentValidation, DTOs, OrderMatchingEngine, PerformanceAnalyticsCalculator
+├── PerpArena.Infrastructure  # EF Core 10, Npgsql, PostgresRowLocker, PostgresIdempotencyStore, OutboxDispatcherWorker, ConnectionStringNormalizer, Binance live feeds, Argon2id, JWT
+└── PerpArena.Api             # Thin controllers, SignalR hubs, Rate Limiting, CORS, ForwardedHeaders, SecurityHeadersMiddleware, Swagger/OpenAPI
 
 tests/
-├── TradeCore.Domain.UnitTests
-├── TradeCore.Application.UnitTests
-└── TradeCore.IntegrationTests # Real PostgreSQL 18 via Testcontainers + SignalR HubConnection tests
+├── PerpArena.Domain.UnitTests
+├── PerpArena.Application.UnitTests
+└── PerpArena.IntegrationTests # Real PostgreSQL 18 via Testcontainers + SignalR HubConnection tests
 
 web/                          # React 19 + TypeScript + Vite + Tailwind CSS v4 + lightweight-charts v5 + SignalR
 ```
@@ -79,7 +79,7 @@ docker compose up -d
 
 ### 2. Run the API
 ```bash
-dotnet run --project src/TradeCore.Api
+dotnet run --project src/PerpArena.Api
 ```
 In `Development`, the API automatically applies EF Core migrations, seeds all 20 perpetual contracts (`0.04%` commission), connects to Binance USD-M Futures streams, and serves Swagger UI at:
 - `http://localhost:5080/swagger`
@@ -96,8 +96,8 @@ Open `http://localhost:5173`. (In development, API defaults to `http://localhost
 ### 4. Run All Unit & Integration Tests
 *(Requires Docker running for Testcontainers PostgreSQL 18)*
 ```bash
-dotnet build TradeCoreEngine.sln -c Release
-dotnet test TradeCoreEngine.sln --no-build -c Release
+dotnet build PerpArena.sln -c Release
+dotnet test PerpArena.sln --no-build -c Release
 ```
 
 ---

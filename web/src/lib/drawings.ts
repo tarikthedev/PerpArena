@@ -45,7 +45,7 @@ export const TIMEZONE_PRESETS: TimezonePreset[] = [
 
 export const DEFAULT_TIMEZONE = 'America/New_York';
 
-const TZ_STORAGE_KEY = 'tradecore.chart.timezone.v1';
+const TZ_STORAGE_KEY = 'perparena.chart.timezone.v1';
 
 export function resolveIanaTimeZone(id: string): string {
   if (id === 'LOCAL') {
@@ -135,7 +135,7 @@ export function formatTickMark(unixSeconds: number, tickMarkType: number, ianaTz
 }
 
 function drawingsKey(userId: string | null | undefined, symbol: string): string {
-  return `tradecore.drawings.v1:${userId || 'guest'}:${symbol.toUpperCase()}`;
+  return `perparena.drawings.v1:${userId || 'guest'}:${symbol.toUpperCase()}`;
 }
 
 export function loadDrawings(userId: string | null | undefined, symbol: string): ChartDrawing[] {
@@ -164,7 +164,7 @@ export function saveDrawings(
 }
 
 function indicatorsKey(userId: string | null | undefined): string {
-  return `tradecore.indicators.v2:${userId || 'guest'}`;
+  return `perparena.indicators.v2:${userId || 'guest'}`;
 }
 
 export function loadIndicators(userId: string | null | undefined): IndicatorInstance[] {
