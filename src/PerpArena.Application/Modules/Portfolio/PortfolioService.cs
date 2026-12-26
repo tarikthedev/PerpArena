@@ -592,9 +592,9 @@ public sealed class PortfolioService : IPortfolioService
 
         if (outcome.IsSuccess && (outcome.Value.TakeProfitOrder is not null || outcome.Value.StopLossOrder is not null))
         {
-            if (accountId == _demoActivityTracker.PrimaryDemoAccountId)
+            if (_demoActivityTracker.IsTrackedDemoAccount(accountId))
             {
-                _demoActivityTracker.MarkDemoActive();
+                _demoActivityTracker.MarkDemoAccountActive(accountId);
             }
 
             await _matchingNotifier.NotifyOrderPlacedAsync(instrument.Id, cancellationToken);

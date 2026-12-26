@@ -34,15 +34,23 @@ public sealed class MatchingRepository : IMatchingRepository
         _clock = clock;
     }
 
-    private Guid[] GetExcludedAccountIds()
+    private IQueryable<Guid> GetExcludedDemoAccountIdsQuery()
     {
-        var excluded = _demoActivityTracker.NpcFriendAccountIds;
-        if (_demoActivityTracker.IsDemoActive(_clock.UtcNow))
-        {
-            return excluded.ToArray();
-        }
+        var npcIds = _demoActivityTracker.NpcFriendAccountIds.ToArray();
+        var activeDemoIds = _demoActivityTracker.GetActiveDemoAccountIds(_clock.UtcNow);
+        var suffix = _demoActivityTracker.DemoSandboxEmailSuffix;
 
-        return [.. excluded, _demoActivityTracker.PrimaryDemoAccountId];
+        return _dbContext.TradingAccounts
+            .AsNoTracking()
+            .Join(
+                _dbContext.Users.AsNoTracking(),
+                a => a.UserId,
+                u => u.Id,
+                (a, u) => new { a.Id, u.Email })
+            .Where(x =>
+                npcIds.Contains(x.Id) ||
+                (x.Email.EndsWith(suffix) && !activeDemoIds.Contains(x.Id)))
+            .Select(x => x.Id);
     }
 
     public async Task<IReadOnlyList<Guid>> GetActiveInstrumentIdsWithOrdersAsync(
@@ -57,7 +65,7 @@ public sealed class MatchingRepository : IMatchingRepository
     public async Task<IReadOnlyList<Guid>> GetActiveInstrumentIdsWithOrdersOrPositionsAsync(
         CancellationToken cancellationToken = default)
     {
-        var excludedAccounts = GetExcludedAccountIds();
+        var excludedAccounts = GetExcludedDemoAccountIdsQuery();
 
         var orderInstruments = await _dbContext.Orders
             .AsNoTracking()
@@ -80,7 +88,7 @@ public sealed class MatchingRepository : IMatchingRepository
         Guid instrumentId,
         CancellationToken cancellationToken = default)
     {
-        var excludedAccounts = GetExcludedAccountIds();
+        var excludedAccounts = GetExcludedDemoAccountIdsQuery();
 
         var hasActiveOrder = await _dbContext.Orders
             .AsNoTracking()
@@ -106,7 +114,7 @@ public sealed class MatchingRepository : IMatchingRepository
         Guid instrumentId,
         CancellationToken cancellationToken = default)
     {
-        var excludedAccounts = GetExcludedAccountIds();
+        var excludedAccounts = GetExcludedDemoAccountIdsQuery();
 
         return await _dbContext.Positions
             .AsNoTracking()
@@ -122,7 +130,7 @@ public sealed class MatchingRepository : IMatchingRepository
         decimal askPrice,
         CancellationToken cancellationToken = default)
     {
-        var excludedAccounts = GetExcludedAccountIds();
+        var excludedAccounts = GetExcludedDemoAccountIdsQuery();
 
         return await _dbContext.Orders
             .AsNoTracking()
@@ -162,7 +170,7 @@ public sealed class MatchingRepository : IMatchingRepository
         decimal askPrice,
         CancellationToken cancellationToken = default)
     {
-        var excludedAccounts = GetExcludedAccountIds();
+        var excludedAccounts = GetExcludedDemoAccountIdsQuery();
 
         return await _dbContext.Orders
             .AsNoTracking()

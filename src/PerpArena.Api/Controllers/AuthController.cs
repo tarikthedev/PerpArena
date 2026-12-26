@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using PerpArena.Api.Extensions;
 using PerpArena.Api.Security;
+using PerpArena.Application.Abstractions;
 using PerpArena.Application.Modules.Auth;
 
 namespace PerpArena.Api.Controllers;
@@ -13,11 +14,16 @@ public sealed class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
     private readonly IDemoAccountService _demoAccountService;
+    private readonly ICurrentUser _currentUser;
 
-    public AuthController(IAuthService authService, IDemoAccountService demoAccountService)
+    public AuthController(
+        IAuthService authService,
+        IDemoAccountService demoAccountService,
+        ICurrentUser currentUser)
     {
         _authService = authService;
         _demoAccountService = demoAccountService;
+        _currentUser = currentUser;
     }
 
     [AllowAnonymous]
@@ -79,7 +85,14 @@ public sealed class AuthController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Logout([FromBody] LogoutRequest request, CancellationToken cancellationToken)
     {
+        var userId = _currentUser.UserId;
+        var accountId = _currentUser.AccountId;
         var result = await _authService.LogoutAsync(request, cancellationToken);
+        if (result.IsSuccess && userId != Guid.Empty && accountId != Guid.Empty)
+        {
+            await _demoAccountService.CleanupDemoSessionAsync(userId, accountId, cancellationToken);
+        }
+
         return result.ToActionResult(this);
     }
 

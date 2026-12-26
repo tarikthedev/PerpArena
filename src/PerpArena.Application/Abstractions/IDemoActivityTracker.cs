@@ -2,13 +2,15 @@ namespace PerpArena.Application.Abstractions;
 
 public interface IDemoActivityTracker
 {
-    Guid PrimaryDemoUserId { get; }
-
-    Guid PrimaryDemoAccountId { get; }
+    string DemoSandboxEmailSuffix { get; }
 
     IReadOnlySet<Guid> NpcFriendAccountIds { get; }
 
-    void MarkDemoActive();
+    void MarkDemoAccountActive(Guid accountId);
 
-    bool IsDemoActive(DateTimeOffset utcNow);
+    void UnregisterDemoAccount(Guid accountId);
+
+    bool IsTrackedDemoAccount(Guid accountId);
+
+    Guid[] GetActiveDemoAccountIds(DateTimeOffset utcNow);
 }

@@ -129,9 +129,9 @@ public sealed class OrderService : IOrderService
                 return outcome.Error;
             }
 
-            if (_currentUser.AccountId == _demoActivityTracker.PrimaryDemoAccountId)
+            if (_demoActivityTracker.IsTrackedDemoAccount(_currentUser.AccountId))
             {
-                _demoActivityTracker.MarkDemoActive();
+                _demoActivityTracker.MarkDemoAccountActive(_currentUser.AccountId);
             }
 
             await _matchingNotifier.NotifyOrderPlacedAsync(outcome.Value.InstrumentId, cancellationToken);

@@ -2,10 +2,12 @@ namespace PerpArena.Infrastructure.Persistence.Seeding;
 
 public static class DemoAccountConstants
 {
-    public const string PrimaryDemoEmail = "demo@perparena.app";
+    public const string SandboxEmailSuffix = "@sandbox.perparena.app";
+    public const string LegacyPrimaryDemoEmail = "demo@perparena.app";
 
-    public static readonly Guid PrimaryDemoUserId = Guid.Parse("01940000-0000-7000-9000-000000000001");
-    public static readonly Guid PrimaryDemoAccountId = Guid.Parse("01940000-0000-7000-9100-000000000001");
+    // Legacy shared demo IDs retained strictly for one-time cleanup during upgrade.
+    public static readonly Guid LegacyPrimaryDemoUserId = Guid.Parse("01940000-0000-7000-9000-000000000001");
+    public static readonly Guid LegacyPrimaryDemoAccountId = Guid.Parse("01940000-0000-7000-9100-000000000001");
 
     public static readonly Guid AlexUserId = Guid.Parse("01940000-0000-7000-9000-000000000002");
     public static readonly Guid AlexAccountId = Guid.Parse("01940000-0000-7000-9100-000000000002");
@@ -22,24 +24,13 @@ public static class DemoAccountConstants
     public static readonly Guid ElenaUserId = Guid.Parse("01940000-0000-7000-9000-000000000006");
     public static readonly Guid ElenaAccountId = Guid.Parse("01940000-0000-7000-9100-000000000006");
 
-    public static readonly Guid[] AllDemoUserIds =
+    public static readonly Guid[] NpcFriendUserIds =
     [
-        PrimaryDemoUserId,
         AlexUserId,
         DaveUserId,
         MayaUserId,
         KyleUserId,
         ElenaUserId
-    ];
-
-    public static readonly Guid[] AllDemoAccountIds =
-    [
-        PrimaryDemoAccountId,
-        AlexAccountId,
-        DaveAccountId,
-        MayaAccountId,
-        KyleAccountId,
-        ElenaAccountId
     ];
 
     public static readonly IReadOnlySet<Guid> NpcFriendAccountIds = new HashSet<Guid>

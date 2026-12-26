@@ -13,7 +13,8 @@ import { api, configureApiAuthBridge, refreshAccessTokenSingleFlight } from '../
 import type { AuthResponse, AuthUserDto } from '../types/api';
 
 const STORAGE_KEY = 'perparena.session.v1';
-const DEMO_EMAIL = 'demo@perparena.app';
+const DEMO_EMAIL_SUFFIX = '@sandbox.perparena.app';
+const LEGACY_DEMO_EMAIL = 'demo@perparena.app';
 
 interface StoredSession {
   accessToken: string;
@@ -237,7 +238,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: session?.user ?? null,
       accessToken: session?.accessToken ?? null,
       isAuthenticated: Boolean(session?.accessToken && session?.user),
-      isDemoUser: session?.user?.email?.toLowerCase() === DEMO_EMAIL,
+      isDemoUser:
+        Boolean(session?.user?.email) &&
+        (session!.user.email.toLowerCase().endsWith(DEMO_EMAIL_SUFFIX) ||
+          session!.user.email.toLowerCase() === LEGACY_DEMO_EMAIL),
       isInitializing,
       authModalOpen,
       authModalMode,

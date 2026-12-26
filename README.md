@@ -5,7 +5,7 @@
 An educational **USD-M Perpetual Futures Paper Trading & Order Matching Engine** built with **ASP.NET Core (.NET 10 LTS)**, **PostgreSQL 18**, **Entity Framework Core 10**, **SignalR**, and **React 19 + TypeScript**, architected as a **Clean Architecture Modular Monolith**.
 
 - **Live Demo:** [https://perparena.duckdns.org](https://perparena.duckdns.org) *(24/7 on Oracle Cloud Always Free `eu-frankfurt-1` + Neon Postgres `eu-central-1`)*
-- **Instant Access (No Signup):** Click **"Try Demo Account"** on the landing page, login modal, `/compete`, or `/analytics` to sign into a pre-seeded account with **18 closed trades, 2 live open positions with OCO TP/SL, and 4 realistic friends** (auto-resets hourly).
+- **Instant Access (No Signup):** Click **"Try Demo Account"** on the landing page, login modal, `/compete`, or `/analytics` to launch a **private, isolated demo sandbox** pre-loaded with **18 closed trades, 2 live open positions with OCO TP/SL, and 4 realistic friends**. Every visitor gets their own isolated session; changes are automatically discarded on sign-out or after expiry.
 - **Built by:** [Tarık Kocaçiftçi](https://github.com/tarikthedev)
 
 > **Live Feeds vs. Execution:** Market prices, mark prices, index prices, funding rates, 24h volumes, and historical candles stream live from **Binance USD-M Futures** (`bookTicker`, `markPrice@1s`, REST klines, and 24h tickers). Order matching, slippage simulation, partial fills, **0.04% trading commission**, OCO TP/SL triggers, and cross-margin liquidations are executed by **PerpArena's own engine**.
@@ -30,7 +30,7 @@ An educational **USD-M Perpetual Futures Paper Trading & Order Matching Engine**
 
 ## Key Features
 
-- **One-Click Demo Account (`POST /api/v1/auth/demo`):** Lets anyone immediately explore a populated portfolio, live OCO TP/SL orders, Friends Arena, and Performance Analytics without creating an account — guarded by an in-memory activity tracker so idle serverless Postgres stays at **0 queries/sec**.
+- **One-Click Isolated Demo Sandbox (`POST /api/v1/auth/demo`):** Lets anyone immediately explore a populated portfolio, live OCO TP/SL orders, Friends Arena, and Performance Analytics without creating an account. Every click provisions a **fresh ephemeral account** (`demo-*@sandbox.perparena.app`) isolated from all other visitors, destroyed on sign-out (and opportunistically purged after 2 hours) — guarded by an in-memory activity tracker so idle serverless Postgres stays at **0 queries/sec**.
 - **20 Live Perpetual Contracts** sorted by real-time 24h quote volume (`BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `BNBUSDT`, `XRPUSDT`, `DOGEUSDT`, `HYPEUSDT`, and more — automatically deactivating delisted/settling contracts like `TONUSDT`).
 - **1x–20x Cross-Margin Futures + Bracket TP/SL (OCO):** Long & Short positions, Market / Limit / Stop-Loss / Take-Profit orders, attached TP/SL bracket orders on entry (spawning Reduce-Only OCO siblings on fill), inline position TP/SL editing (`POST /api/v1/portfolio/positions/{symbol}/tp-sl`), partial closes, atomic single-transaction position flips, **0.04% commission**, and automatic cross-margin liquidation with insurance fund deficit absorption.
 - **Professional Charting Terminal (`/terminal`):** TradingView `lightweight-charts` v5, New York (`America/New_York`) default timezone selector, configurable multi-instance indicators (`Volume`, `EMA`, `SMA`, `Bollinger Bands`, `VWAP`, `RSI`, `MACD`) with sane caps (`max 6`, `max 2` oscillator panes), persistent per-user/per-symbol drawing toolbar, sticky lot presets (`0.001 | 0.01 | 0.1 | 1`) + `−/+` steppers, and a real-time 5-invariant reconciliation audit modal.
@@ -134,7 +134,7 @@ PerpArena ships as a single multi-stage Docker container (`node:22-alpine` → `
 | **System** | `GET /api/v1/system/info` | Public | Service metadata (`PerpArena`) & UTC clock |
 | **Auth** | `POST /api/v1/auth/register` | Public | Rate-limited; provisions `User + Account ($100,000 USD) + InitialDeposit LedgerEntry` |
 | **Auth** | `POST /api/v1/auth/login` | Public | Rate-limited; lockout after 5 failed attempts |
-| **Auth** | `POST /api/v1/auth/demo` | Public | One-click seeded demo session (18 closed trades, 2 open positions with TP/SL, 4 friends, hourly reset) |
+| **Auth** | `POST /api/v1/auth/demo` | Public | Provisions an isolated ephemeral demo sandbox (18 closed trades, 2 open positions with TP/SL, 4 friends; deleted on logout or expiry) |
 | **Auth** | `POST /api/v1/auth/refresh` | Public | Rotates refresh token & revokes family on reuse |
 | **Auth** | `POST /api/v1/auth/logout` | JWT | Revokes caller's token family |
 | **Auth** | `GET /api/v1/auth/me` | JWT | Current user & account summary |
