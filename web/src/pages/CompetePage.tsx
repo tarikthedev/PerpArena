@@ -96,7 +96,7 @@ export function CompetePage() {
     <div className="min-h-screen bg-[#0b0e14] text-[#d1d4dc]">
       {/* Header */}
       <header className="border-b border-[#242936] bg-[#131722]">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-5">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-5">
           <div className="flex items-center gap-4">
             <Link to="/" className="transition hover:opacity-90">
               <BrandLogo size="sm" showBadge={false} />
@@ -127,7 +127,7 @@ export function CompetePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-5 py-8">
+      <main className="mx-auto max-w-7xl px-5 py-8">
         {!isAuthenticated ? (
           <div className="mx-auto max-w-md rounded-xl border border-[#242936] bg-[#131722] p-8 text-center">
             <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#1e222d]">
